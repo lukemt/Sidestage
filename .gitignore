@@ -1,0 +1,5 @@
+spikes/out/
+spikes/s3-inventory/s3
+.build/
+.DS_Store
+spikes/s9-move/s9

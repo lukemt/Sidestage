@@ -1,0 +1,433 @@
+import Testing
+@testable import SidestageCore
+
+@Suite struct StripComposerTests {
+    // MARK: - Helpers
+
+    private static let currentSpace: SpaceID = 1
+    private static let otherSpace: SpaceID = 2
+    private static let fullScreenSpace: SpaceID = 3
+
+    private func item(_ apps: [AppID], windowID: WindowID = 0) -> AppGroupItem {
+        AppGroupItem(
+            key: ItemKey(appIDs: apps),
+            appIDs: apps,
+            stages: [StageGroup(windowIDs: [windowID], isActive: false)],
+            isActive: false,
+            hasMultiWindowLook: false
+        )
+    }
+
+    private func window(
+        _ id: WindowID,
+        _ app: AppID,
+        space: SpaceID,
+        order: Int = 0,
+        minimized: Bool = false
+    ) -> WindowInfo {
+        WindowInfo(
+            id: id,
+            appID: app,
+            appName: app,
+            spaceID: space,
+            spaceKind: space == Self.fullScreenSpace ? .fullscreen : .user,
+            order: order,
+            isMinimized: minimized
+        )
+    }
+
+    private func snapshot(
+        fullScreen: Bool = false,
+        windows: [WindowInfo] = [],
+        front: [AppID] = []
+    ) -> SystemSnapshot {
+        SystemSnapshot(
+            currentSpaceID: Self.currentSpace,
+            currentSpaceIsFullScreen: fullScreen,
+            windows: windows,
+            appFrontOrder: front
+        )
+    }
+
+    private func settings(
+        maxRecent: Int = SidestageSettings.defaultMaxRecent,
+        showOtherSpaces: Bool = false
+    ) -> SidestageSettings {
+        SidestageSettings(
+            maxRecent: maxRecent,
+            showOtherSpaces: showOtherSpaces
+        )
+    }
+
+    private func keys(_ items: [StripItem]) -> [String] {
+        items.compactMap { $0.appGroup?.key.rawValue }
+    }
+
+    private func key(_ apps: AppID...) -> ItemKey {
+        ItemKey(appIDs: apps)
+    }
+
+    private func composeKeys(
+        items: [AppGroupItem],
+        snapshot: SystemSnapshot = SystemSnapshot(currentSpaceID: Self.currentSpace),
+        stamps: [ItemKey: UInt64] = [:],
+        pinned: [ItemKey] = [],
+        settings: SidestageSettings = .default
+    ) -> (pinned: [String], recent: [String]) {
+        let strip = StripComposer.compose(
+            items: items,
+            snapshot: snapshot,
+            recencyStamps: stamps,
+            pinnedKeys: pinned,
+            settings: settings
+        )
+        return (keys(strip.pinned), keys(strip.recent))
+    }
+
+    // MARK: - Basics
+
+    @Test func emptyItemsAndNoPinsGiveEmptyStrip() {
+        let strip = StripComposer.compose(
+            items: [],
+            snapshot: snapshot(),
+            recencyStamps: [:],
+            pinnedKeys: [],
+            settings: .default
+        )
+        #expect(strip == Strip.empty)
+        #expect(strip.isEmpty)
+    }
+
+
+    @Test func itemsArePassedThroughUnchanged() {
+        var active = item(["a.app"], windowID: 7)
+        active.isActive = true
+        active.hasMultiWindowLook = true
+        let strip = StripComposer.compose(
+            items: [active],
+            snapshot: snapshot(),
+            recencyStamps: [:],
+            pinnedKeys: [],
+            settings: .default
+        )
+        #expect(strip.recent == [.appGroup(active)])
+        #expect(strip.pinned.isEmpty)
+    }
+
+    @Test func duplicateItemKeysAppearOnce() {
+        let first = item(["a.app"], windowID: 1)
+        let second = item(["a.app"], windowID: 2)
+        let result = composeKeys(items: [first, second, item(["b.app"])])
+        #expect(result.recent == ["a.app", "b.app"])
+        let strip = StripComposer.compose(
+            items: [first, second],
+            snapshot: snapshot(),
+            recencyStamps: [:],
+            pinnedKeys: [],
+            settings: .default
+        )
+        #expect(strip.recent == [.appGroup(first)])
+    }
+
+    // MARK: - Pinned section (rule 9)
+
+    @Test func pinnedItemsAppearInPinnedOrderAndNotInRecent() {
+        let items = [item(["a.app"]), item(["b.app"]), item(["c.app"])]
+        let result = composeKeys(
+            items: items,
+            stamps: [key("a.app"): 1, key("b.app"): 2, key("c.app"): 3],
+            pinned: [key("c.app"), key("a.app")]
+        )
+        #expect(result.pinned == ["c.app", "a.app"])
+        #expect(result.recent == ["b.app"])
+    }
+
+    @Test func pinnedKeyMissingOnThisSpaceIsNotShownAndNotInRecent() {
+        let items = [item(["a.app"]), item(["b.app"])]
+        let result = composeKeys(
+            items: items,
+            stamps: [key("a.app"): 1, key("b.app"): 2],
+            pinned: [key("ghost.app"), key("a.app")]
+        )
+        #expect(result.pinned == ["a.app"])
+        #expect(result.recent == ["b.app"])
+    }
+
+
+    @Test func pinnedItemsDoNotCountTowardCap() {
+        let items = [
+            item(["p1.app"]), item(["p2.app"]),
+            item(["r1.app"]), item(["r2.app"]), item(["r3.app"]),
+        ]
+        let result = composeKeys(
+            items: items,
+            stamps: [
+                key("r1.app"): 3, key("r2.app"): 2, key("r3.app"): 1,
+            ],
+            pinned: [key("p1.app"), key("p2.app")],
+            settings: settings(maxRecent: 2)
+        )
+        #expect(result.pinned == ["p1.app", "p2.app"])
+        #expect(result.recent == ["r1.app", "r2.app"])
+    }
+
+    @Test func pinnedSectionIsNotAffectedByRecentCap() {
+        let items = [item(["a.app"]), item(["b.app"])]
+        let result = composeKeys(
+            items: items,
+            pinned: [key("a.app"), key("b.app")],
+            settings: settings(maxRecent: 0)
+        )
+        #expect(result.pinned == ["a.app", "b.app"])
+        #expect(result.recent.isEmpty)
+    }
+
+    // MARK: - Recent section cap (rule 10)
+
+    @Test func recentIsCappedAtDefaultFiveWithSevenItems() {
+        let items = (1...7).map { item(["app\($0).app"]) }
+        let stamps = Dictionary(uniqueKeysWithValues: (1...7).map { (key("app\($0).app"), UInt64($0)) })
+        let result = composeKeys(items: items, stamps: stamps)
+        #expect(SidestageSettings.defaultMaxRecent == 5)
+        #expect(result.recent == ["app7.app", "app6.app", "app5.app", "app4.app", "app3.app"])
+    }
+
+    @Test func capOfZeroLeavesRecentEmptyAndPinnedShown() {
+        let items = [item(["a.app"]), item(["b.app"])]
+        let result = composeKeys(
+            items: items,
+            pinned: [key("a.app")],
+            settings: settings(maxRecent: 0)
+        )
+        #expect(result.recent.isEmpty)
+        #expect(result.pinned == ["a.app"])
+    }
+
+    @Test func negativeMaxRecentBehavesLikeZero() {
+        let items = [item(["a.app"]), item(["b.app"])]
+        let result = composeKeys(
+            items: items,
+            pinned: [key("a.app")],
+            settings: settings(maxRecent: -3)
+        )
+        #expect(result.recent.isEmpty)
+        #expect(result.pinned == ["a.app"])
+    }
+
+    @Test func capLargerThanItemCountShowsAll() {
+        let items = [item(["a.app"]), item(["b.app"])]
+        let result = composeKeys(items: items, settings: settings(maxRecent: 100))
+        #expect(result.recent == ["a.app", "b.app"])
+    }
+
+    // MARK: - Recency ordering (rule 8)
+
+    @Test func stampedItemsAreNewestFirst() {
+        let items = [item(["a.app"]), item(["b.app"]), item(["c.app"])]
+        let result = composeKeys(
+            items: items,
+            stamps: [key("a.app"): 10, key("b.app"): 30, key("c.app"): 20]
+        )
+        #expect(result.recent == ["b.app", "c.app", "a.app"])
+    }
+
+    @Test func unstampedItemsComeAfterStampedOnesOrderedByFrontOrder() {
+        let items = [
+            item(["u1.app"]),
+            item(["s1.app"]),
+            item(["u2.app"]),
+        ]
+        let snap = snapshot(front: ["u2.app", "s1.app", "u1.app"])
+        let result = composeKeys(
+            items: items,
+            snapshot: snap,
+            stamps: [key("s1.app"): 1]
+        )
+        #expect(result.recent == ["s1.app", "u2.app", "u1.app"])
+    }
+
+    @Test func multiAppItemUsesBestRankedAppForFrontOrder() {
+        // Multi-app item ranks by its best app: "b.app" at index 1 beats "a.app"'s single item at 2.
+        let multi = item(["c.app", "b.app"])
+        let single = item(["a.app"])
+        let snap = snapshot(front: ["z.app", "b.app", "a.app", "c.app"])
+        let result = composeKeys(items: [single, multi], snapshot: snap)
+        #expect(result.recent == ["b.app+c.app", "a.app"])
+    }
+
+    @Test func appsAbsentFromFrontOrderSortLast() {
+        let absent = item(["gone.app"])
+        let present = item(["here.app"])
+        let snap = snapshot(front: ["here.app"])
+        let result = composeKeys(items: [absent, present], snapshot: snap)
+        #expect(result.recent == ["here.app", "gone.app"])
+    }
+
+    @Test func unstampedTiesOrderedByKey() {
+        let items = [item(["b.app"]), item(["a.app"]), item(["c.app"])]
+        let result = composeKeys(items: items, snapshot: snapshot(front: []))
+        #expect(result.recent == ["a.app", "b.app", "c.app"])
+    }
+
+    @Test func recencySortedIsTotalAndDeterministic() {
+        let items = [
+            item(["d.app"]), item(["c.app"]), item(["b.app"]), item(["a.app"]),
+        ]
+        let stamps: [ItemKey: UInt64] = [key("b.app"): 4]
+        let front = ["d.app", "a.app"]
+        let first = StripComposer.recencySorted(items, recencyStamps: stamps, appFrontOrder: front)
+        let second = StripComposer.recencySorted(
+            items.reversed(),
+            recencyStamps: stamps,
+            appFrontOrder: front
+        )
+        #expect(first == second)
+        #expect(first.map(\.key.rawValue) == ["b.app", "d.app", "a.app", "c.app"])
+    }
+
+    @Test func recencySortedOnEmptyIsEmpty() {
+        #expect(
+            StripComposer.recencySorted([], recencyStamps: [:], appFrontOrder: []).isEmpty
+        )
+    }
+
+    // MARK: - Other-Space apps (rule 12)
+
+
+
+
+
+
+
+
+
+
+
+
+
+    // MARK: - Section overlap and duplicates
+
+    @Test func duplicatePinnedKeysAppearOnce() {
+        let items = [item(["a.app"]), item(["b.app"])]
+        let result = composeKeys(
+            items: items,
+            pinned: [key("a.app"), key("a.app"), key("b.app")]
+        )
+        #expect(result.pinned == ["a.app", "b.app"])
+        #expect(result.recent.isEmpty)
+    }
+
+
+    @Test func multiAppItemKeyPinnedAndNotRecent() {
+        let multi = item(["x.app", "y.app"])
+        let result = composeKeys(
+            items: [multi, item(["z.app"])],
+            pinned: [key("x.app", "y.app")]
+        )
+        #expect(result.pinned == ["x.app+y.app"])
+        #expect(result.recent == ["z.app"])
+    }
+
+    // MARK: - Remembered stages on other Spaces
+
+    // MARK: - Spaces
+
+    private func compose(
+        _ snap: SystemSnapshot, items: [AppGroupItem] = [], pinned: [ItemKey] = [],
+        settings: SidestageSettings = SidestageSettings(showOtherSpaces: false)
+    ) -> Strip {
+        StripComposer.compose(
+            items: items, snapshot: snap, recencyStamps: [:], pinnedKeys: pinned, settings: settings)
+    }
+
+    private func itemKeys(_ items: [StripItem]) -> [ItemKey] { items.compactMap(\.appGroup?.key) }
+
+    @Test func fullScreenCurrentSpaceGivesEmptyStrip() {
+        let snap = snapshot(fullScreen: true, windows: [window(1, "a.app", space: Self.otherSpace)])
+        let strip = compose(
+            snap, items: [item(["a.app"])], pinned: [ItemKey("a.app")],
+            settings: settings(showOtherSpaces: true))
+        #expect(strip.isEmpty)
+    }
+
+    @Test func otherSpaceAppsAreShownOnlyWhenTheSwitchIsOn() {
+        let snap = snapshot(windows: [
+            window(1, "here.app", space: Self.currentSpace),
+            window(2, "away.app", space: Self.otherSpace),
+            window(3, "pin.app", space: Self.otherSpace),
+        ])
+        let here = item(["here.app"], windowID: 1)
+        let off = compose(snap, items: [here], pinned: [ItemKey("pin.app")], settings: settings(showOtherSpaces: false))
+        #expect(itemKeys(off.pinned).isEmpty)
+        #expect(itemKeys(off.recent) == [ItemKey("here.app")])
+
+        let on = compose(snap, items: [here], pinned: [ItemKey("pin.app")], settings: settings(showOtherSpaces: true))
+        #expect(itemKeys(on.pinned) == [ItemKey("pin.app")])
+        #expect(Set(itemKeys(on.recent)) == [ItemKey("here.app"), ItemKey("away.app")])
+        // No key in both parts.
+        #expect(Set(itemKeys(on.pinned)).isDisjoint(with: itemKeys(on.recent)))
+        let away = on.recent.compactMap(\.appGroup).first { $0.key == ItemKey("away.app") }
+        #expect(away?.stages.isEmpty == true && away?.elsewhereWindowIDs == [2])
+        // One window elsewhere: a click activates it directly.
+        #expect(away?.hasMultiWindowLook == false)
+        #expect(away.map { ClickResolver.resolve($0, snapshot: snap, mode: .automatic) } == .activateWindow(2))
+    }
+
+    @Test func otherSpaceItemRules() {
+        let snap = snapshot(windows: [
+            window(1, "both.app", space: Self.currentSpace),
+            window(2, "both.app", space: Self.otherSpace),
+            window(3, "min.app", space: Self.currentSpace, minimized: true),
+            window(4, "min.app", space: Self.otherSpace),
+            window(5, "two.app", space: Self.otherSpace, order: 0),
+            window(6, "two.app", space: Self.otherSpace, order: 1),
+            window(7, "", space: Self.otherSpace),
+        ])
+        let result = StripComposer.otherSpaceItems(snapshot: snap, excluding: [])
+        // An app visible here is not repeated; a minimized window here does not count as here.
+        #expect(result.map(\.key) == [ItemKey("min.app"), ItemKey("two.app")])
+        // Several windows elsewhere need the chooser.
+        #expect(result[1].hasMultiWindowLook)
+        #expect(StripComposer.otherSpaceItems(snapshot: snap, excluding: [ItemKey("two.app")]).map(\.key) == [ItemKey("min.app")])
+        #expect(StripComposer.otherSpaceItems(snapshot: snapshot(), excluding: []).isEmpty)
+    }
+
+    @Test func mixedStageElsewhereIsOneMultiAppItem() {
+        let snap = snapshot(windows: [
+            window(10, "a.app", space: Self.otherSpace, order: 1),
+            window(11, "b.app", space: Self.otherSpace, order: 0),
+            window(12, "c.app", space: Self.otherSpace, order: 2),
+            window(13, "a.app", space: Self.otherSpace, order: 3),
+        ])
+        let result = StripComposer.otherSpaceItems(
+            snapshot: snap, excluding: [], elsewhereStages: [[11, 10]])
+        #expect(result.map(\.key) == [ItemKey("a.app"), ItemKey(appIDs: ["a.app", "b.app"]), ItemKey("c.app")])
+        // The loose window of a grouped app stays its own item.
+        #expect(result[0].elsewhereWindowIDs == [13] && !result[0].hasMultiWindowLook)
+        #expect(result[1].appIDs == ["b.app", "a.app"])
+        #expect(result[1].elsewhereWindowIDs == [11, 10])
+        #expect(ClickResolver.resolve(result[1], snapshot: snap, mode: .automatic) == .activateWindow(11))
+        // A single-app stage elsewhere is not a group.
+        let single = StripComposer.otherSpaceItems(snapshot: snap, excluding: [], elsewhereStages: [[10, 13]])
+        #expect(single.map(\.key) == [ItemKey("a.app"), ItemKey("b.app"), ItemKey("c.app")])
+    }
+
+    @Test func trackerRemembersStagesAfterSpaceSwitch() {
+        var engine = StripEngine()
+        let onSpace2 = SystemSnapshot(
+            currentSpaceID: Self.otherSpace,
+            windows: [
+                window(10, "a.app", space: Self.otherSpace, order: 0),
+                window(11, "b.app", space: Self.otherSpace, order: 1),
+                window(12, "c.app", space: Self.otherSpace, order: 2),
+            ],
+            axStages: [[12]], activeStage: [10, 11])
+        _ = engine.update(snapshot: onSpace2, settings: settings(showOtherSpaces: true))
+        var back = onSpace2
+        back.currentSpaceID = Self.currentSpace
+        back.axStages = []
+        back.activeStage = []
+        let out = engine.update(snapshot: back, settings: settings(showOtherSpaces: true))
+        #expect(Set(itemKeys(out.strip.recent)) == [ItemKey(appIDs: ["a.app", "b.app"]), ItemKey("c.app")])
+    }
+}

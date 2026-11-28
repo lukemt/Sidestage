@@ -1,0 +1,250 @@
+// Shared value types of SidestageCore. Vocabulary follows DESIGN.md ("Vocabulary").
+
+/// CoreGraphics window number of a real app window (see DESIGN.md "Window").
+public typealias WindowID = UInt32
+
+/// Bundle identifier of an application, e.g. `com.google.Chrome`.
+/// Invariant: never contains `+` (that character separates app ids in an `ItemKey`).
+public typealias AppID = String
+
+/// Managed Space identifier as reported by the window server.
+public typealias SpaceID = UInt64
+
+/// Kind of a Space.
+public enum SpaceKind: String, Sendable, Hashable, Codable, CaseIterable {
+    /// A normal desktop Space (Stage Manager works here).
+    case user
+    /// A full-screen app Space (`type == 4`). The strip shows nothing here (rule 13).
+    case fullscreen
+}
+
+/// One real app window, as delivered by the system layer's inventory.
+///
+/// Invariants:
+/// - `id` is unique within one `SystemSnapshot`.
+/// - `order` is the front-to-back index within the window's own Space: 0 is frontmost,
+///   larger is further back. Values are only comparable between windows of the same Space.
+public struct WindowInfo: Sendable, Hashable, Codable, Identifiable {
+    public var id: WindowID
+    public var appID: AppID
+    /// Localized app display name (for UI and window lists only; never used for identity).
+    public var appName: String
+    public var spaceID: SpaceID
+    public var spaceKind: SpaceKind
+    /// Front-to-back index within `spaceID`; 0 = frontmost.
+    public var order: Int
+    public var isMinimized: Bool
+    /// 1-based desktop number of `spaceID` among user Spaces, when the system layer knows it.
+    public var spaceIndex: Int?
+    /// Cached window title (AX), when known.
+    public var title: String?
+
+    public init(
+        id: WindowID,
+        appID: AppID,
+        appName: String,
+        spaceID: SpaceID,
+        spaceKind: SpaceKind = .user,
+        order: Int,
+        isMinimized: Bool = false,
+        spaceIndex: Int? = nil,
+        title: String? = nil
+    ) {
+        self.spaceIndex = spaceIndex
+        self.title = title
+        self.id = id
+        self.appID = appID
+        self.appName = appName
+        self.spaceID = spaceID
+        self.spaceKind = spaceKind
+        self.order = order
+        self.isMinimized = isMinimized
+    }
+}
+
+extension WindowInfo {
+    /// Chooser label: the cached title, else "App — Full screen" / "App — Desktop n" (DESIGN.md "Window titles").
+    public var chooserLabel: String {
+        if let title, title.contains(where: { !$0.isWhitespace }) { return title }
+        if spaceKind == .fullscreen { return "\(appName) — Full screen" }
+        if let spaceIndex { return "\(appName) — Desktop \(spaceIndex)" }
+        return appName
+    }
+}
+
+/// Identity of an item: the sorted, de-duplicated set of its app ids joined with `+`,
+/// e.g. `com.google.Chrome` or `com.apple.iCal+com.microsoft.Outlook`.
+/// Used for pins, ordering and animation (DESIGN.md "Item key").
+///
+/// Invariant: `rawValue` is always normalized — components sorted ascending (String `<`),
+/// duplicates and empty components removed. Two keys are equal iff their app sets are equal.
+public struct ItemKey: RawRepresentable, Sendable, Hashable, Comparable, Codable,
+    CustomStringConvertible
+{
+    public let rawValue: String
+
+    /// Builds the key for an app set. Order and duplicates in `appIDs` do not matter.
+    public init<S: Sequence>(appIDs: S) where S.Element == AppID {
+        let parts = Set(appIDs.filter { !$0.isEmpty }).sorted()
+        self.rawValue = parts.joined(separator: "+")
+    }
+
+    /// Parses (and normalizes) a stored key string.
+    public init(rawValue: String) {
+        self.init(appIDs: rawValue.split(separator: "+").map(String.init))
+    }
+
+    /// Single-app key.
+    public init(_ appID: AppID) {
+        self.init(appIDs: [appID])
+    }
+
+    /// The app ids of the key, sorted ascending. Empty only for the empty key.
+    public var appIDs: [AppID] {
+        rawValue.isEmpty ? [] : rawValue.split(separator: "+").map(String.init)
+    }
+
+    public var description: String { rawValue }
+
+    public static func < (lhs: ItemKey, rhs: ItemKey) -> Bool {
+        lhs.rawValue < rhs.rawValue
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        self.init(rawValue: try container.decode(String.self))
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
+extension ItemKey: CodingKeyRepresentable {
+    private struct Key: CodingKey {
+        var stringValue: String
+        var intValue: Int? { nil }
+        init(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { return nil }
+    }
+
+    public var codingKey: any CodingKey { Key(stringValue: rawValue) }
+
+    public init?<T: CodingKey>(codingKey: T) {
+        self.init(rawValue: codingKey.stringValue)
+    }
+}
+
+/// A resolved stage: a set of windows Stage Manager shows together (always one Space).
+///
+/// Invariants:
+/// - `windowIDs` is non-empty, has no duplicates, and is sorted front-to-back
+///   (ascending `WindowInfo.order`, ties by ascending id).
+/// - In any `[StageGroup]` produced by the core, no window id appears in two stages and
+///   at most one stage has `isActive == true`.
+public struct StageGroup: Sendable, Hashable, Codable {
+    public var windowIDs: [WindowID]
+    /// True for the stage Stage Manager currently shows in the centre (rule 1).
+    public var isActive: Bool
+
+    public init(windowIDs: [WindowID], isActive: Bool = false) {
+        self.windowIDs = windowIDs
+        self.isActive = isActive
+    }
+}
+
+/// A one-or-more-icon item built from stages with an identical app set (rules 4-7).
+///
+/// Invariants:
+/// - `key == ItemKey(appIDs: appIDs)`.
+/// - `appIDs` is non-empty, unique, ordered by window recency, most recent first (rule 5).
+/// - `stages` is ordered most recent first (the stage holding the frontmost window first);
+///   each stage obeys the `StageGroup` invariants. `stages` is empty only for an item whose
+///   windows are all on other Spaces (rule 12).
+/// - `isActive` is true iff one of `stages` is active (rule 7).
+public struct AppGroupItem: Sendable, Hashable, Codable, Identifiable {
+    public var key: ItemKey
+    public var appIDs: [AppID]
+    public var stages: [StageGroup]
+    public var isActive: Bool
+    /// Rule 6: more than one stage, or a single-app item whose app also has windows on
+    /// other Spaces (including full-screen Spaces).
+    public var hasMultiWindowLook: Bool
+    /// For an item whose windows are all on other Spaces (`stages` empty): its windows there,
+    /// most relevant first. Empty for current-Space items.
+    public var elsewhereWindowIDs: [WindowID]
+
+    public var id: ItemKey { key }
+
+    public init(
+        key: ItemKey,
+        appIDs: [AppID],
+        stages: [StageGroup],
+        isActive: Bool,
+        hasMultiWindowLook: Bool,
+        elsewhereWindowIDs: [WindowID] = []
+    ) {
+        self.elsewhereWindowIDs = elsewhereWindowIDs
+        self.key = key
+        self.appIDs = appIDs
+        self.stages = stages
+        self.isActive = isActive
+        self.hasMultiWindowLook = hasMultiWindowLook
+    }
+}
+
+/// Something the strip draws. Only app groups exist today; separators, buttons and widgets
+/// will be added as further cases (DESIGN.md "Later"). Switch with a `default` branch in UI.
+public enum StripItem: Sendable, Hashable, Identifiable {
+    case appGroup(AppGroupItem)
+
+    /// Stable identity for diffing/animation. For `.appGroup` it is `"app:" + key.rawValue`.
+    public var id: String {
+        switch self {
+        case .appGroup(let item): "app:" + item.key.rawValue
+        }
+    }
+
+    /// The app group, if this item is one.
+    public var appGroup: AppGroupItem? {
+        switch self {
+        case .appGroup(let item): item
+        }
+    }
+}
+
+/// The composed strip: pinned part on top, recent part below (rules 9, 10).
+///
+/// Invariants:
+/// - No item key appears twice across both parts.
+/// - `recent.count <= max(0, settings.maxRecent)`; pinned items do not count toward the cap.
+/// - Both parts are empty on a full-screen Space (rule 13).
+public struct Strip: Sendable, Hashable {
+    public var pinned: [StripItem]
+    public var recent: [StripItem]
+
+    public init(pinned: [StripItem] = [], recent: [StripItem] = []) {
+        self.pinned = pinned
+        self.recent = recent
+    }
+
+    public static let empty = Strip()
+
+    public var isEmpty: Bool { pinned.isEmpty && recent.isEmpty }
+
+    /// Pinned items followed by recent items.
+    public var allItems: [StripItem] { pinned + recent }
+}
+
+/// What a click on an item should do (rules 14-16). Executed by the system layer.
+public enum ClickAction: Sendable, Hashable {
+    /// Nothing to do (already active, or nothing left to act on).
+    case none
+    /// Bring this window (and therefore its stage) to the front.
+    case activateWindow(WindowID)
+    /// Open native App Exposé (`AXShowExpose` on its Dock item) for this app.
+    case nativeExpose(AppID)
+    /// Show Sidestage's own chooser listing these windows of the app. `windows` is non-empty.
+    case windowList(appID: AppID, windows: [WindowInfo])
+}

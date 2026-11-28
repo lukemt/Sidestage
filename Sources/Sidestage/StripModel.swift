@@ -1,0 +1,543 @@
+import AppKit
+import Observation
+import SidestageCore
+import SidestageSystem
+
+@MainActor
+@Observable
+final class StripModel: StripActionHandler {
+    let state: StripViewState
+    private(set) var strip: Strip
+    private(set) var snapshot: SystemSnapshot?
+    @ObservationIgnored weak var menuAnchorView: NSView?
+    @ObservationIgnored var onContentChange: (() -> Void)?
+    @ObservationIgnored var openSettingsHandler: (() -> Void)?
+    /// Test seam: when set, used instead of the NSMenu chooser.
+    @ObservationIgnored var chooserPresenter: ((_ appID: AppID, _ windows: [WindowInfo], _ anchor: CGRect) -> Void)?
+    /// The task running the most recent click action (tests await it).
+    @ObservationIgnored private var lastSummary = ""
+    @ObservationIgnored private(set) var lastActionTask: Task<Void, Never>?
+    var showsPermissionWarning: Bool {
+        get { state.showsPermissionWarning }
+        set {
+            guard newValue != state.showsPermissionWarning else { return }
+            state.showsPermissionWarning = newValue
+            onContentChange?()
+        }
+    }
+
+    @ObservationIgnored private let services: StripServices
+    @ObservationIgnored private let settings: SettingsStore
+    @ObservationIgnored private let icons: IconProviding
+    @ObservationIgnored private let log: Log
+    @ObservationIgnored private let builder: SnapshotBuilder
+    @ObservationIgnored private var engine = StripEngine()
+    @ObservationIgnored private var refreshTask: Task<Void, Never>?
+    @ObservationIgnored private var lastStripSignature: [StripSig]?
+    @ObservationIgnored private var activeMenu: WindowListMenu?
+    @ObservationIgnored private var pendingKey: SettleKey?
+    @ObservationIgnored private var lastStages: [StageGroup] = []
+    @ObservationIgnored private var crossSpaceActivationUntil: Date?
+    @ObservationIgnored private var crossSpaceTarget: WindowID?
+    /// The Space a cross-Space activation started from; readings of it are ignored meanwhile.
+    @ObservationIgnored private var crossSpaceOrigin: SpaceID?
+    @ObservationIgnored private var spaceChangedAt: Date?
+    @ObservationIgnored private var settleDeadline: Date?
+
+    private struct StripSig: Equatable {
+        var key: ItemKey
+        var isActive: Bool
+        var multi: Bool
+        var pinned: Bool
+    }
+
+    init(services: StripServices, settings: SettingsStore, icons: IconProviding, log: Log = .shared) {
+        self.services = services
+        self.settings = settings
+        self.icons = icons
+        self.log = log
+        self.builder = SnapshotBuilder(
+            inventory: services.inventory, stageReader: services.stageReader,
+            frontOrder: services.frontOrder)
+        self.state = StripViewState()
+        self.strip = .empty
+        state.handler = self
+        applyAppearance()
+    }
+
+    // MARK: Lifecycle
+
+    func start() {
+        services.events.start { [weak self] event in self?.handle(event) }
+        settings.onChange = { [weak self] _ in self?.settingsChanged() }
+        refresh(force: true)
+    }
+
+    func stop() {
+        services.events.stop()
+        refreshTask?.cancel()
+        refreshTask = nil
+        lastActionTask?.cancel()
+    }
+
+    private func handle(_ event: WorkspaceEvent) {
+        if event != .windowsChanged { log.write("EVENT \(event)") }
+        if case .applicationActivated(let appID) = event { predictActivation(appID: appID) }
+        if event == .activeSpaceChanged { showRememberedSpace() }
+        scheduleRefresh()
+    }
+
+    // MARK: Space switch
+
+    /// Stage Manager reports nothing usable for most of a second after a Space switch. The strip
+    /// shows what it remembers of the new Space at once; the settled refresh confirms or corrects.
+    private func showRememberedSpace() {
+        if overviewIsShowing() { return }
+        let snap = builder.build()
+        expireCrossSpaceActivation()
+        // Still on the Space a click is leaving: this event is not the arrival.
+        if let origin = crossSpaceOrigin, snap.currentSpaceID == origin { return }
+        let target = crossSpaceTarget
+        crossSpaceTarget = nil
+        crossSpaceActivationUntil = nil
+        crossSpaceOrigin = nil
+        guard snap.currentSpaceID != snapshot?.currentSpaceID else { return }
+        spaceChangedAt = Date()
+        if snap.currentSpaceIsFullScreen {
+            apply(snap)
+            return
+        }
+        guard let remembered = engine.tracker.rememberedStages(for: snap, activeHint: target) else { return }
+        var shown = snap
+        shown.activeStage = remembered.active
+        shown.axStages = remembered.parked
+        log.write("REMEMBER space=\(snap.currentSpaceID) active=\(remembered.active)")
+        apply(shown)
+    }
+
+    /// A cross-Space activation that never arrived stops shielding the strip.
+    private func expireCrossSpaceActivation(now: Date = Date()) {
+        guard let until = crossSpaceActivationUntil, now >= until else { return }
+        crossSpaceActivationUntil = nil
+        crossSpaceTarget = nil
+        crossSpaceOrigin = nil
+    }
+
+    /// A reading that should not be published without confirmation.
+    private func isSuspect(_ snap: SystemSnapshot) -> Bool {
+        if Self.looksMidSwap(snap, previous: snapshot, knownStages: lastStages) { return true }
+        if engine.tracker.mergesRememberedStages(snap) { return true }
+        // Just after a Space switch: no parked stages and several apps "active" is the animation.
+        if let at = spaceChangedAt, Date().timeIntervalSince(at) < 1.2, snap.axStages.isEmpty {
+            let byID = snap.windowsByID
+            if Set(snap.activeStage.compactMap { byID[$0]?.appID }).count > 1 { return true }
+        }
+        return false
+    }
+
+    // MARK: Prediction
+
+    /// Stage Manager needs up to a second before it reports the new stages after a swap, so the
+    /// strip does not wait for it: when an app is activated (Cmd-Tab, Raycast, a click on the
+    /// strip) the stage that app's front window was last seen in is shown as active at once.
+    /// The settled refresh that follows confirms or corrects the guess.
+    private func predictActivation(appID: AppID, windowID: WindowID? = nil) {
+        // The app is being activated for a window on another Space: its window here (if any)
+        // is not what comes to the front.
+        if windowID == nil, let until = crossSpaceActivationUntil, Date() < until { return }
+        guard let snapshot, !snapshot.currentSpaceIsFullScreen,
+              let predicted = Self.predicted(
+                  from: snapshot, stages: lastStages, appID: appID, windowID: windowID)
+        else { return }
+        log.write("PREDICT app=\(appID) active=\(predicted.activeStage)")
+        pendingKey = nil
+        apply(predicted)
+    }
+
+    /// `snapshot` with the stage holding `windowID` (or `appID`'s front-most current-Space window)
+    /// made active and every other known stage parked. Nil when nothing would change or the
+    /// target is unknown on this Space.
+    static func predicted(
+        from snapshot: SystemSnapshot, stages: [StageGroup], appID: AppID, windowID: WindowID?
+    ) -> SystemSnapshot? {
+        let byID = snapshot.windowsByID
+        let target: WindowID
+        if let windowID {
+            target = windowID
+        } else {
+            let candidates = snapshot.currentSpaceWindows
+                .filter { $0.appID == appID && !$0.isMinimized }
+            // An app already in the active stage keeps it (the system raises within the stage).
+            if candidates.contains(where: { snapshot.activeStage.contains($0.id) }) { return nil }
+            guard let front = candidates.min(by: { $0.order < $1.order }) else { return nil }
+            target = front.id
+        }
+        guard byID[target]?.spaceID == snapshot.currentSpaceID,
+              let stage = stages.first(where: { $0.windowIDs.contains(target) }),
+              Set(stage.windowIDs) != Set(snapshot.activeStage)
+        else { return nil }
+        var next = snapshot
+        next.activeStage = stage.windowIDs
+        next.axStages = stages.filter { $0 != stage }.map(\.windowIDs)
+        return next
+    }
+
+    func scheduleRefresh(after delay: TimeInterval = 0.08) {
+        refreshTask?.cancel()
+        refreshTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(Int(delay * 1000)))
+            guard !Task.isCancelled else { return }
+            self?.refreshWhenSettled()
+        }
+    }
+
+    /// Test seam; defaults to the real detector.
+    @ObservationIgnored var overviewIsShowing: () -> Bool = { OverviewDetector.isShowing }
+
+    // MARK: Settling
+
+    /// While Stage Manager animates a stage swap it reports no parked stages (or stale ones), so
+    /// every on-screen window looks like one big active stage for up to a second. Event-driven
+    /// refreshes therefore publish only a state that two consecutive samples agree on and that
+    /// does not look like a swap in progress. A real change that resembles one (the user merging
+    /// stages by hand) is published once `settleTimeout` has passed.
+    private static let settleInterval: TimeInterval = 0.1
+    private static let settleTimeout: TimeInterval = 2.5
+
+    private struct SettleKey: Equatable {
+        var space: SpaceID
+        var windows: [WindowID]
+        var axStages: [[WindowID]]
+        var activeStage: [WindowID]
+        init(_ s: SystemSnapshot) {
+            space = s.currentSpaceID
+            windows = s.windows.map(\.id).sorted()
+            axStages = s.axStages
+            activeStage = s.activeStage
+        }
+    }
+
+    private func refreshWhenSettled() {
+        // Mission Control / App Exposé: nothing read now is meaningful. The poll picks up again
+        // once it closes.
+        if overviewIsShowing() { return }
+        let snap = builder.build()
+        guard snap != snapshot else {
+            pendingKey = nil
+            settleDeadline = nil
+            return
+        }
+        let now = Date()
+        // A click is taking us to another Space: anything read here before the switch would
+        // only reshuffle the strip once more.
+        expireCrossSpaceActivation(now: now)
+        if crossSpaceActivationUntil != nil, snap.currentSpaceID == crossSpaceOrigin {
+            scheduleRefresh(after: Self.settleInterval)
+            return
+        }
+        let deadline = settleDeadline ?? now.addingTimeInterval(Self.settleTimeout)
+        settleDeadline = deadline
+        let key = SettleKey(snap)
+        let agrees = key == pendingKey
+        pendingKey = key
+        if now < deadline && (!agrees || isSuspect(snap)) {
+            scheduleRefresh(after: Self.settleInterval)
+            return
+        }
+        pendingKey = nil
+        settleDeadline = nil
+        apply(snap)
+    }
+
+    /// True when `snap`'s active stage mixes windows that `previous` had in different stages,
+    /// or when all parked stages vanished while the active stage grew.
+    static func looksMidSwap(
+        _ snap: SystemSnapshot, previous: SystemSnapshot?, knownStages: [StageGroup] = []
+    ) -> Bool {
+        guard let previous, previous.currentSpaceID == snap.currentSpaceID,
+              !snap.currentSpaceIsFullScreen else { return false }
+        if snap.axStages.isEmpty, !previous.axStages.isEmpty,
+           snap.activeStage.count > previous.activeStage.count { return true }
+        var stageOf: [WindowID: Int] = [:]
+        for id in previous.activeStage { stageOf[id] = -1 }
+        for (index, stage) in previous.axStages.enumerated() {
+            for id in stage { stageOf[id] = index }
+        }
+        // Stages beyond Stage Manager's visible rows are missing from `axStages`; the tracked
+        // stages know them.
+        for (index, stage) in knownStages.enumerated() {
+            for id in stage.windowIDs where stageOf[id] == nil { stageOf[id] = 1000 + index }
+        }
+        return Set(snap.activeStage.compactMap { stageOf[$0] }).count > 1
+    }
+
+    // MARK: Refresh
+
+    func refresh(force: Bool = false) {
+        if !force, overviewIsShowing() { return }
+        let snap = builder.build()
+        if !force && snap == snapshot { return }
+        apply(snap)
+    }
+
+    private func apply(_ snap: SystemSnapshot) {
+        // Whatever is published ends any settle cycle in progress; a stale deadline would let
+        // the next mid-swap sample through.
+        pendingKey = nil
+        settleDeadline = nil
+        let changed = snap != snapshot
+        snapshot = snap
+        let output = engine.update(snapshot: snap, settings: settings.settings)
+        strip = output.strip
+        lastStages = output.items.flatMap(\.stages)
+        if changed {
+            let line = summary(of: snap)
+            if line != lastSummary {
+                lastSummary = line
+                log.write(line)
+            }
+        }
+        let sig = stripSignature()
+        if sig != lastStripSignature {
+            lastStripSignature = sig
+            logStrip()
+        }
+        publish()
+    }
+
+    private func stripSignature() -> [StripSig] {
+        var result: [StripSig] = []
+        for (items, pinned) in [(strip.pinned, true), (strip.recent, false)] {
+            for item in items {
+                guard let g = item.appGroup else { continue }
+                result.append(StripSig(key: g.key, isActive: g.isActive, multi: g.hasMultiWindowLook, pinned: pinned))
+            }
+        }
+        return result
+    }
+
+    private func summary(of snap: SystemSnapshot) -> String {
+        var counts: [String: Int] = [:]
+        for w in snap.windows { counts[w.appName, default: 0] += 1 }
+        let apps = counts.sorted { $0.key < $1.key }.map { "\($0.key)×\($0.value)" }.joined(separator: ",")
+        let stages = snap.axStages.map { "[" + $0.map(String.init).joined(separator: ",") + "]" }.joined(separator: ",")
+        let active = snap.activeStage.map(String.init).joined(separator: ",")
+        return "SNAPSHOT space=\(snap.currentSpaceID) fs=\(snap.currentSpaceIsFullScreen) "
+            + "windows=\(snap.windows.count) current=\(snap.currentSpaceWindows.count) apps=[\(apps)] "
+            + "axStages=[\(stages)] active=[\(active)] front=[\(snap.appFrontOrder.prefix(5).joined(separator: ","))]"
+    }
+
+    private func logStrip() {
+        let pinned = strip.pinned.compactMap(\.appGroup)
+        let recent = strip.recent.compactMap(\.appGroup)
+        let active = (pinned + recent).first(where: \.isActive)?.key.rawValue ?? "none"
+        let multi = (pinned + recent).filter(\.hasMultiWindowLook).map(\.key.rawValue)
+        log.write(
+            "STRIP pinned=[\(pinned.map(\.key.rawValue).joined(separator: ","))] "
+                + "recent=[\(recent.map(\.key.rawValue).joined(separator: ","))] "
+                + "active=\(active) multi=[\(multi.joined(separator: ","))]")
+    }
+
+    // MARK: Publishing
+
+    private var clampedIconSize: Double {
+        min(max(settings.settings.iconSize, StripLayout.iconSizeRange.lowerBound), StripLayout.iconSizeRange.upperBound)
+    }
+
+    /// Returns true when anything changed.
+    @discardableResult
+    private func applyAppearance() -> Bool {
+        var changed = false
+        if state.iconSize != clampedIconSize {
+            state.iconSize = clampedIconSize
+            changed = true
+        }
+        if state.background != settings.settings.background {
+            state.background = settings.settings.background
+            changed = true
+        }
+        return changed
+    }
+
+    private func publish() {
+        var changed = applyAppearance()
+        let size = CGFloat(clampedIconSize)
+        let pinnedGroups = strip.pinned.compactMap { item in item.appGroup.map { (item.id, $0) } }
+        let recentGroups = strip.recent.compactMap { item in item.appGroup.map { (item.id, $0) } }
+        let names = Dictionary(
+            snapshot?.windows.map { ($0.appID, $0.appName) } ?? [], uniquingKeysWith: { first, _ in first })
+
+        func model(_ id: String, _ g: AppGroupItem, pinned: Bool, index: Int, count: Int) -> StripItemViewModel {
+            StripItemViewModel(
+                id: id, key: g.key,
+                icons: g.appIDs.map { icons.icon(for: $0, size: size) },
+                appNames: g.appIDs.map {
+                    names[$0] ?? AppIdentity.runningApplication(for: $0)?.localizedName ?? $0
+                },
+                isActive: g.isActive, hasMultiWindowLook: g.hasMultiWindowLook,
+                isPinned: pinned, canMoveUp: pinned && index > 0,
+                canMoveDown: pinned && index < count - 1,
+                elsewhereBadge: elsewhereBadge(for: g))
+        }
+        let pinned = pinnedGroups.enumerated().map {
+            model($1.0, $1.1, pinned: true, index: $0, count: pinnedGroups.count)
+        }
+        let recent = recentGroups.enumerated().map {
+            model($1.0, $1.1, pinned: false, index: $0, count: recentGroups.count)
+        }
+        if state.pinned != pinned { state.pinned = pinned; changed = true }
+        if state.recent != recent { state.recent = recent; changed = true }
+        if changed { onContentChange?() }
+    }
+
+    /// Badge for an item whose windows are all on other Spaces (it has no stage here).
+    private func elsewhereBadge(for item: AppGroupItem) -> String? {
+        guard item.stages.isEmpty, let snapshot, let app = item.appIDs.first,
+              let window = item.elsewhereWindowIDs.lazy.compactMap({ snapshot.window($0) }).first
+                ?? ClickResolver.chooserWindows(for: app, snapshot: snapshot).first
+        else { return nil }
+        if window.spaceKind == .fullscreen { return "⤢" }
+        return window.spaceIndex.map(String.init) ?? "↗"
+    }
+
+    private func settingsChanged() {
+        if applyAppearance() { onContentChange?() }
+        refresh(force: true)
+    }
+
+    // MARK: Click handling
+
+    func click(itemID: String, anchor: CGRect) {
+        // The snapshot can be stale (stage switches inside Stage Manager fire no notification),
+        // but a sample taken during a swap animation is worse than a stale one: it would replace
+        // the clicked item before the click is resolved.
+        if !overviewIsShowing() {
+            let fresh = builder.build()
+            if fresh != snapshot, !isSuspect(fresh) {
+                apply(fresh)
+            }
+        }
+        guard let item = strip.allItems.first(where: { $0.id == itemID })?.appGroup,
+            let snapshot
+        else {
+            log.write("CLICK unknown item=\(itemID)")
+            return
+        }
+        let mode = settings.settings.multiWindowClick
+        let action = ClickResolver.resolve(item, snapshot: snapshot, mode: mode)
+        log.write(
+            "CLICK item=\(item.key) active=\(item.isActive) multi=\(item.hasMultiWindowLook) "
+                + "mode=\(mode.rawValue) -> \(describe(action))")
+        switch action {
+        case .none:
+            break
+        case .activateWindow(let wid):
+            let appID = snapshot.window(wid)?.appID ?? item.appIDs[0]
+            predictActivation(appID: appID, windowID: wid)
+            runActivation(windowID: wid, appID: appID)
+        case .nativeExpose(let app):
+            let ok = services.expose.showExpose(for: app)
+            log.write("EXPOSE app=\(app) ok=\(ok)")
+            if !ok {
+                let windows = ClickResolver.chooserWindows(for: app, snapshot: snapshot)
+                if !windows.isEmpty {
+                    log.write("EXPOSE fallback to chooser app=\(app)")
+                    presentChooser(app, windows, anchor)
+                }
+            }
+            scheduleRefresh(after: 0.5)
+        case .windowList(let app, let windows):
+            presentChooser(app, windows, anchor)
+        }
+    }
+
+    private func describe(_ action: ClickAction) -> String {
+        switch action {
+        case .none: "none"
+        case .activateWindow(let wid): "activateWindow(\(wid))"
+        case .nativeExpose(let app): "nativeExpose(\(app))"
+        case .windowList(let app, let windows): "windowList(\(app), \(windows.count) windows)"
+        }
+    }
+
+    private func runActivation(windowID: WindowID, appID: AppID) {
+        if let snapshot, let window = snapshot.window(windowID), window.spaceID != snapshot.currentSpaceID {
+            crossSpaceActivationUntil = Date().addingTimeInterval(1.5)
+            crossSpaceTarget = windowID
+            crossSpaceOrigin = snapshot.currentSpaceID
+        }
+        lastActionTask?.cancel()
+        lastActionTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let start = Date()
+            let ok = await services.activator.activate(windowID: windowID, appID: appID)
+            if Task.isCancelled {
+                log.write("ACTIVATE wid=\(windowID) app=\(appID) superseded")
+                return
+            }
+            let ms = Int(Date().timeIntervalSince(start) * 1000)
+            log.write("ACTIVATE wid=\(windowID) app=\(appID) ok=\(ok) ms=\(ms)")
+            scheduleRefresh(after: 0.05)
+        }
+    }
+
+    private func presentChooser(_ appID: AppID, _ windows: [WindowInfo], _ anchor: CGRect) {
+        if let chooserPresenter {
+            chooserPresenter(appID, windows, anchor)
+        } else if let view = menuAnchorView {
+            let menu = WindowListMenu(windows: windows, snapshot: snapshot ?? SystemSnapshot(currentSpaceID: 0)) {
+                [weak self] window in
+                guard let self else { return }
+                self.log.write("CHOOSE wid=\(window.id)")
+                self.runActivation(windowID: window.id, appID: window.appID)
+            }
+            activeMenu = menu
+            menu.popUp(at: NSPoint(x: anchor.maxX + 4, y: anchor.minY), in: view)
+        } else {
+            log.write("CHOOSER no anchor")
+        }
+    }
+
+    // MARK: Pins
+
+    private func key(of itemID: String) -> ItemKey? {
+        strip.allItems.first(where: { $0.id == itemID })?.appGroup?.key
+    }
+
+    func togglePin(itemID: String) {
+        guard let key = key(of: itemID) else { return }
+        if settings.isPinned(key) {
+            log.write("UNPIN \(key)")
+            settings.unpin(key)
+        } else {
+            log.write("PIN \(key)")
+            settings.pin(key)
+        }
+    }
+
+    func moveUp(itemID: String) {
+        guard let key = key(of: itemID) else { return }
+        let visible = strip.pinned.compactMap(\.appGroup).map(\.key)
+        guard let i = visible.firstIndex(of: key), i > 0 else { return }
+        log.write("MOVE \(key) up")
+        settings.movePinned(key, before: visible[i - 1])
+    }
+
+    func moveDown(itemID: String) {
+        guard let key = key(of: itemID) else { return }
+        let visible = strip.pinned.compactMap(\.appGroup).map(\.key)
+        guard let i = visible.firstIndex(of: key), i < visible.count - 1 else { return }
+        log.write("MOVE \(key) down")
+        settings.movePinned(key, after: visible[i + 1])
+    }
+
+    // MARK: App actions
+
+    func openAccessibilitySettings() { AccessibilityPermission.openSystemSettings() }
+    func openSettings() { openSettingsHandler?() }
+    func quit() {
+        log.write("QUIT")
+        log.flush()
+        NSApp.terminate(nil)
+    }
+}

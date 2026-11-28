@@ -1,0 +1,94 @@
+import AppKit
+import SwiftUI
+import SidestageCore
+import SidestageSystem
+
+final class StripPanel: NSPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+}
+
+final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+@MainActor
+final class StripPanelController {
+    let panel: StripPanel
+    let hostingView: FirstMouseHostingView<StripRootView>
+    private let state: StripViewState
+    private var relayoutScheduled = false
+    private var screenObserver: NSObjectProtocol?
+
+    init(state: StripViewState) {
+        self.state = state
+        hostingView = FirstMouseHostingView(rootView: StripRootView(state: state))
+        hostingView.sizingOptions = []
+        panel = StripPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 64, height: 64),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered, defer: false)
+        panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
+        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+        panel.hidesOnDeactivate = false
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.isMovable = false
+        panel.animationBehavior = .none
+        panel.isReleasedWhenClosed = false
+        panel.becomesKeyOnlyIfNeeded = true
+        panel.allowsToolTipsWhenApplicationIsInactive = true
+        panel.contentView = hostingView
+        screenObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.relayout() }
+        }
+    }
+
+    deinit {
+        if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
+    }
+
+    func contentDidChange() {
+        guard !relayoutScheduled else { return }
+        relayoutScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.relayoutScheduled = false
+                self.relayout()
+            }
+        }
+    }
+
+    /// The panel always spans the full usable height and never resizes with its content: the
+    /// strip is centred inside it and SwiftUI animates every change. Resizing the window per
+    /// change made the icons jump, because the window moved at once while the content animated.
+    /// The empty parts are fully transparent, so clicks there fall through to the desktop.
+    func relayout() {
+        if state.isEmpty {
+            panel.orderOut(nil)
+            return
+        }
+        guard let target = targetFrame() else { return }
+        if panel.frame != target { panel.setFrame(target, display: true) }
+        if !panel.isVisible { panel.orderFrontRegardless() }
+    }
+
+    private func targetFrame() -> CGRect? {
+        guard let screen = NSScreen.screens.first ?? NSScreen.main else { return nil }
+        return Self.panelFrame(
+            contentHeight: .greatestFiniteMagnitude, iconSize: state.iconSize,
+            screenFrame: screen.frame, visibleFrame: screen.visibleFrame)
+    }
+
+    static func panelFrame(contentHeight: CGFloat, iconSize: Double, screenFrame: CGRect, visibleFrame: CGRect) -> CGRect {
+        let width = StripLayout.panelWidth(iconSize: iconSize)
+        let height = max(1, min(contentHeight, visibleFrame.height - 16)).rounded()
+        let x = (screenFrame.minX + StripLayout.screenEdgeInset).rounded()
+        let y = (visibleFrame.midY - height / 2).rounded()
+        return CGRect(x: x, y: y, width: width.rounded(), height: height)
+    }
+}

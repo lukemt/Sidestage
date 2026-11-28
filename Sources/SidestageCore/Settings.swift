@@ -1,0 +1,116 @@
+// User settings (DESIGN.md "Settings"). Persisted as JSON by the app.
+
+/// Click behaviour for items with the multi-window look (rule 15).
+public enum MultiWindowClick: String, Sendable, Hashable, Codable, CaseIterable {
+    /// Native App Exposé, unless the app has a full-screen window — then the own window list.
+    case automatic
+    /// Always the own window list (all windows of the app on every Space).
+    case windowList
+    /// Activate the most recent stage; a click while active opens the chooser.
+    case activateThenChoose
+}
+
+/// Strip background style.
+public enum StripBackground: String, Sendable, Hashable, Codable, CaseIterable {
+    case glass
+    case plain
+    case none
+}
+
+/// Fractional rank of one pinned item key (rule 11). Lower rank = higher in the strip.
+/// Invariant (maintained by `RankStore`): `rank` is finite; keys are unique within a list.
+public struct PinnedRank: Sendable, Hashable, Codable {
+    public var key: ItemKey
+    public var rank: Double
+
+    public init(key: ItemKey, rank: Double) {
+        self.key = key
+        self.rank = rank
+    }
+}
+
+/// All user settings.
+///
+/// Decoding is tolerant: any missing key takes its default, so adding settings later never
+/// breaks stored JSON. Unknown enum raw values fail decoding of that field only and fall back
+/// to the default.
+public struct SidestageSettings: Sendable, Hashable, Codable {
+    /// Cap of the recent section (rule 10). Values below 0 are treated as 0 by the core.
+    public var maxRecent: Int
+    /// Rule 12: also show apps whose windows are all on other Spaces.
+    public var showOtherSpaces: Bool
+    public var multiWindowClick: MultiWindowClick
+    /// Icon edge length in points.
+    public var iconSize: Double
+    public var background: StripBackground
+    public var launchAtLogin: Bool
+    /// Pinned item ranks; wrap in `RankStore(ranks:)` to read or edit the pinned order.
+    public var pinnedRanks: [PinnedRank]
+
+    public static let defaultMaxRecent = 5
+    public static let defaultIconSize: Double = 48
+
+    public init(
+        maxRecent: Int = SidestageSettings.defaultMaxRecent,
+        showOtherSpaces: Bool = true,
+        multiWindowClick: MultiWindowClick = .automatic,
+        iconSize: Double = SidestageSettings.defaultIconSize,
+        background: StripBackground = .glass,
+        launchAtLogin: Bool = false,
+        pinnedRanks: [PinnedRank] = []
+    ) {
+        self.maxRecent = maxRecent
+        self.showOtherSpaces = showOtherSpaces
+        self.multiWindowClick = multiWindowClick
+        self.iconSize = iconSize
+        self.background = background
+        self.launchAtLogin = launchAtLogin
+        self.pinnedRanks = pinnedRanks
+    }
+
+    public static let `default` = SidestageSettings()
+
+    /// `maxRecent` clamped to `>= 0`.
+    public var effectiveMaxRecent: Int { max(0, maxRecent) }
+
+    private enum CodingKeys: String, CodingKey {
+        case maxRecent, showOtherSpaces, multiWindowClick, iconSize, background,
+            launchAtLogin, pinnedRanks
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = SidestageSettings.default
+        maxRecent = (try? c.decodeIfPresent(Int.self, forKey: .maxRecent)) ?? d.maxRecent
+        showOtherSpaces =
+            (try? c.decodeIfPresent(Bool.self, forKey: .showOtherSpaces)) ?? d.showOtherSpaces
+        multiWindowClick =
+            (try? c.decodeIfPresent(MultiWindowClick.self, forKey: .multiWindowClick))
+            ?? d.multiWindowClick
+        iconSize = (try? c.decodeIfPresent(Double.self, forKey: .iconSize)) ?? d.iconSize
+        background =
+            (try? c.decodeIfPresent(StripBackground.self, forKey: .background)) ?? d.background
+        launchAtLogin =
+            (try? c.decodeIfPresent(Bool.self, forKey: .launchAtLogin)) ?? d.launchAtLogin
+        let lossy = (try? c.decodeIfPresent([LossyPinnedRank].self, forKey: .pinnedRanks)) ?? []
+        pinnedRanks = RankStore(ranks: lossy.compactMap(\.value)).ranks
+    }
+
+    private struct LossyPinnedRank: Decodable {
+        let value: PinnedRank?
+        init(from decoder: any Decoder) throws {
+            value = try? PinnedRank(from: decoder)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(maxRecent, forKey: .maxRecent)
+        try c.encode(showOtherSpaces, forKey: .showOtherSpaces)
+        try c.encode(multiWindowClick, forKey: .multiWindowClick)
+        try c.encode(iconSize, forKey: .iconSize)
+        try c.encode(background, forKey: .background)
+        try c.encode(launchAtLogin, forKey: .launchAtLogin)
+        try c.encode(pinnedRanks, forKey: .pinnedRanks)
+    }
+}

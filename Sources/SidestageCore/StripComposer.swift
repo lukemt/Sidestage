@@ -1,0 +1,162 @@
+public enum StripComposer {
+    /// Builds the strip from already-built current-Space items and plain ordering values.
+    public static func compose(
+        items: [AppGroupItem],
+        snapshot: SystemSnapshot,
+        recencyStamps: [ItemKey: UInt64],
+        pinnedKeys: [ItemKey],
+        settings: SidestageSettings,
+        elsewhereStages: [[WindowID]] = []
+    ) -> Strip {
+        // Rule 13: nothing on a full-screen Space.
+        if snapshot.currentSpaceIsFullScreen { return .empty }
+
+        // Current-Space items, de-duplicated by key (first wins).
+        var seenCurrent = Set<ItemKey>()
+        var current: [AppGroupItem] = []
+        for item in items where seenCurrent.insert(item.key).inserted {
+            current.append(item)
+        }
+
+        // Rule 12: items whose windows are all on other Spaces, when the user wants them.
+        let extras: [AppGroupItem] =
+            settings.showOtherSpaces
+            ? otherSpaceItems(
+                snapshot: snapshot, excluding: seenCurrent, elsewhereStages: elsewhereStages)
+            : []
+
+        // Rule 9: pinned part, in pinned order, not counted toward the cap.
+        var pinnedCandidates: [ItemKey: AppGroupItem] = [:]
+        for item in current + extras where pinnedCandidates[item.key] == nil {
+            pinnedCandidates[item.key] = item
+        }
+        var seenPinned = Set<ItemKey>()
+        var pinned: [StripItem] = []
+        for key in pinnedKeys where seenPinned.insert(key).inserted {
+            if let item = pinnedCandidates[key] {
+                pinned.append(.appGroup(item))
+            }
+        }
+
+        // Rule 10: recent part, capped, excluding every pinned key.
+        var recentCandidates = current + extras
+        let pinnedSet = Set(pinnedKeys)
+        recentCandidates.removeAll { pinnedSet.contains($0.key) }
+        let sorted = recencySorted(
+            recentCandidates,
+            recencyStamps: recencyStamps,
+            appFrontOrder: snapshot.appFrontOrder
+        )
+        let recent: [StripItem] = sorted
+            .prefix(settings.effectiveMaxRecent)
+            .map { .appGroup($0) }
+
+        return Strip(pinned: pinned, recent: recent)
+    }
+
+    /// Rule 12: items for windows on other Spaces, sorted by key.
+    ///
+    /// `elsewhereStages` are remembered stages on other Spaces. One holding several apps becomes
+    /// a multi-app item (same key rules as on the current Space). Every other window counts
+    /// toward a single-app item, which exists only when the app has no window on this Space.
+    public static func otherSpaceItems(
+        snapshot: SystemSnapshot,
+        excluding: Set<ItemKey>,
+        elsewhereStages: [[WindowID]] = []
+    ) -> [AppGroupItem] {
+        let currentSpaceID = snapshot.currentSpaceID
+        let byID = snapshot.windowsByID
+        func precedes(_ a: WindowInfo, _ b: WindowInfo) -> Bool { (a.order, a.id) < (b.order, b.id) }
+        var result: [AppGroupItem] = []
+
+        // Mixed stages elsewhere, merged by app set.
+        var grouped = Set<WindowID>()
+        var mixed: [ItemKey: [[WindowInfo]]] = [:]
+        for stage in elsewhereStages {
+            let windows = stage.compactMap { byID[$0] }.filter {
+                $0.spaceID != currentSpaceID && !$0.isMinimized && !$0.appID.isEmpty
+                    && !grouped.contains($0.id)
+            }
+            guard let space = windows.first?.spaceID,
+                  windows.allSatisfy({ $0.spaceID == space }),
+                  Set(windows.map(\.appID)).count > 1
+            else { continue }
+            grouped.formUnion(windows.map(\.id))
+            mixed[ItemKey(appIDs: windows.map(\.appID)), default: []].append(windows.sorted(by: precedes))
+        }
+        for (key, stages) in mixed where !excluding.contains(key) {
+            let ordered = stages.sorted { precedes($0[0], $1[0]) }
+            var appIDs: [AppID] = []
+            for window in ordered.flatMap({ $0 }) where !appIDs.contains(window.appID) {
+                appIDs.append(window.appID)
+            }
+            result.append(
+                AppGroupItem(
+                    key: key,
+                    appIDs: appIDs,
+                    stages: [],
+                    isActive: false,
+                    hasMultiWindowLook: ordered.count > 1,
+                    elsewhereWindowIDs: ordered.flatMap { $0 }.map(\.id)
+                )
+            )
+        }
+
+        // Single-app items from the windows that are not part of a mixed stage.
+        let appIDs = Set(snapshot.windows.map(\.appID))
+        for appID in appIDs where !appID.isEmpty {
+            let all = snapshot.windows(of: appID)
+            // A minimized current-Space window yields no current-Space item, so it does not count.
+            guard !all.contains(where: { $0.spaceID == currentSpaceID && !$0.isMinimized }) else { continue }
+            let windows = ClickResolver.chooserWindows(for: appID, snapshot: snapshot)
+                .filter { !grouped.contains($0.id) }
+            guard !windows.isEmpty else { continue }
+            let key = ItemKey(appID)
+            guard !excluding.contains(key) else { continue }
+            result.append(
+                AppGroupItem(
+                    key: key,
+                    appIDs: [appID],
+                    stages: [],
+                    isActive: false,
+                    // One window elsewhere is activated directly; several need the chooser.
+                    hasMultiWindowLook: windows.count > 1,
+                    elsewhereWindowIDs: windows.map(\.id)
+                )
+            )
+        }
+        return result.sorted { $0.key < $1.key }
+    }
+
+    /// Rule 8 ordering.
+    public static func recencySorted(
+        _ items: [AppGroupItem],
+        recencyStamps: [ItemKey: UInt64],
+        appFrontOrder: [AppID]
+    ) -> [AppGroupItem] {
+        var frontRank: [AppID: Int] = [:]
+        for (index, appID) in appFrontOrder.enumerated() where frontRank[appID] == nil {
+            frontRank[appID] = index
+        }
+        func bestRank(_ item: AppGroupItem) -> Int {
+            item.appIDs.map { frontRank[$0] ?? Int.max }.min() ?? Int.max
+        }
+        return items.sorted { lhs, rhs in
+            let lhsStamp = recencyStamps[lhs.key]
+            let rhsStamp = recencyStamps[rhs.key]
+            switch (lhsStamp, rhsStamp) {
+            case let (l?, r?):
+                if l != r { return l > r }
+            case (_?, nil):
+                return true
+            case (nil, _?):
+                return false
+            case (nil, nil):
+                let lRank = bestRank(lhs)
+                let rRank = bestRank(rhs)
+                if lRank != rRank { return lRank < rRank }
+            }
+            return lhs.key < rhs.key
+        }
+    }
+}

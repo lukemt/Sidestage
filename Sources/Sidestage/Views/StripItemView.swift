@@ -1,0 +1,141 @@
+import AppKit
+import SwiftUI
+
+/// One strip item: one or more app icons in a cell of width `StripLayout.panelWidth` and height
+/// `iconSize + 8`. Reports clicks and context-menu intents through the handler.
+struct StripItemView: View {
+    let model: StripItemViewModel
+    let iconSize: Double
+    let handler: StripActionHandler?
+
+    @State private var hovering = false
+    @State private var anchorFrame: CGRect = .zero
+
+    var body: some View {
+        let width = StripLayout.panelWidth(iconSize: iconSize)
+        let side = iconSize + 8
+        ZStack {
+            if model.isActive {
+                RoundedRectangle(cornerRadius: 10)
+                    .fill(Color.accentColor.opacity(0.30))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10)
+                            .stroke(Color.accentColor.opacity(0.7), lineWidth: 1)
+                    )
+                    .frame(width: side, height: side)
+                    .transition(.opacity)
+            }
+            iconGroup
+                .saturation(model.elsewhereBadge == nil ? 1 : 0.35)
+                .opacity(model.elsewhereBadge == nil ? 1 : 0.6)
+                .scaleEffect(hovering ? 1.08 : 1)
+                .animation(.easeOut(duration: 0.12), value: hovering)
+            if let badge = model.elsewhereBadge {
+                Text(badge)
+                    .font(.system(size: max(9, iconSize * 0.22), weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
+                    .frame(minWidth: iconSize * 0.36, minHeight: iconSize * 0.36)
+                    .background(Circle().fill(Color.black.opacity(0.72)))
+                    .overlay(Circle().stroke(Color.white.opacity(0.35), lineWidth: 0.5))
+                    .frame(width: iconSize, height: iconSize, alignment: .bottomTrailing)
+                    .offset(x: 3, y: 3)
+                    .allowsHitTesting(false)
+            }
+        }
+        .frame(width: width, height: side)
+        .overlay(alignment: .leading) {
+            if model.isActive {
+                Capsule()
+                    .fill(Color.accentColor)
+                    .frame(width: 3, height: iconSize * 0.45)
+                    .padding(.leading, 1)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: model.isActive)
+        .contentShape(Rectangle())
+        .onGeometryChange(for: CGRect.self) { proxy in
+            proxy.frame(in: .named(StripLayout.coordinateSpaceName))
+        } action: { newFrame in
+            anchorFrame = newFrame
+        }
+        .onTapGesture {
+            handler?.click(itemID: model.id, anchor: anchorFrame)
+        }
+        .onHover { hovering = $0 }
+        .help(label)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(model.isActive ? [.isButton, .isSelected] : .isButton)
+        .contextMenu {
+            Button(model.isPinned ? "Unpin" : "Pin") { handler?.togglePin(itemID: model.id) }
+            if model.isPinned {
+                Button("Move Up") { handler?.moveUp(itemID: model.id) }
+                    .disabled(!model.canMoveUp)
+                Button("Move Down") { handler?.moveDown(itemID: model.id) }
+                    .disabled(!model.canMoveDown)
+            }
+            Divider()
+            Button("Settings…") { handler?.openSettings() }
+            Button("Quit Sidestage") { handler?.quit() }
+        }
+    }
+
+    private var label: String {
+        let names = model.appNames.joined(separator: " + ")
+        guard let badge = model.elsewhereBadge else { return names }
+        if badge == "⤢" { return names + " — full screen" }
+        return Int(badge) != nil ? names + " — on Desktop \(badge)" : names + " — on another desktop"
+    }
+
+    /// The icons inside an `iconSize` square, centred in the cell.
+    /// - One app, one window: the icon at full size.
+    /// - Multi-window look: a pile of the same icon, the front one at the bottom and two smaller,
+    ///   dimmer copies peeking out above it.
+    /// - Several apps sharing a stage: the icons overlapping along the diagonal.
+    private var iconGroup: some View {
+        let icons = Array(model.icons.prefix(3))
+        return ZStack {
+            if icons.count == 1, let image = icons.first {
+                if model.hasMultiWindowLook {
+                    pileLayer(image, scale: 0.58, top: 0.0, opacity: 0.45)
+                    pileLayer(image, scale: 0.70, top: 0.08, opacity: 0.72)
+                    pileLayer(image, scale: 0.82, top: 0.18, opacity: 1)
+                } else {
+                    iconImage(image, side: iconSize)
+                }
+            } else {
+                let glyph = iconSize * 0.72
+                let step = icons.count > 1
+                    ? (iconSize - glyph) / CGFloat(icons.count - 1)
+                    : 0
+                ForEach(Array(icons.enumerated()), id: \.offset) { index, image in
+                    iconImage(image, side: glyph)
+                        .shadow(color: .black.opacity(0.25), radius: 1, y: 0.5)
+                        .frame(width: iconSize, height: iconSize, alignment: .topLeading)
+                        .offset(x: CGFloat(index) * step, y: CGFloat(index) * step)
+                        .zIndex(Double(icons.count - index))
+                }
+            }
+        }
+        .frame(width: iconSize, height: iconSize)
+    }
+
+    /// One icon of the pile: `scale` of the cell, horizontally centred, its top edge `top`
+    /// (a fraction of the cell) below the cell's top.
+    /// Back layers fade instead of darkening, so dark icons stay visible on a dark strip; the
+    /// shadow separates each layer from the one behind it.
+    private func pileLayer(_ image: NSImage, scale: CGFloat, top: CGFloat, opacity: Double) -> some View {
+        iconImage(image, side: iconSize * scale)
+            .opacity(opacity)
+            .shadow(color: .black.opacity(0.45), radius: 1.5, y: -1)
+            .frame(width: iconSize, height: iconSize, alignment: .top)
+            .offset(y: iconSize * top)
+    }
+
+    private func iconImage(_ image: NSImage, side: CGFloat) -> some View {
+        Image(nsImage: image)
+            .resizable()
+            .interpolation(.high)
+            .frame(width: side, height: side)
+    }
+}

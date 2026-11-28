@@ -1,0 +1,110 @@
+# Sidestage — design
+
+A vertical strip on the left screen edge that shows the Stage Manager stages of the
+current Space as app-icon items, ordered most-recently-used, with a pinned area. Optionally
+also the apps on other Spaces.
+Personal tool for macOS 26+, Apple Silicon. Private APIs allowed; no sandbox.
+
+## Spike outcomes (verified on macOS 26.7.1, Stage Manager on, Dock hidden left)
+
+| Topic | Decision | Evidence |
+|---|---|---|
+| Panel level | Borderless non-activating `NSPanel` at `CGWindowLevelForKey(.desktopIconWindow) + 1`, `[.canJoinAllSpaces, .stationary, .ignoresCycle]` | Stays visible, clicks arrive, no "reveal desktop", absent on full-screen Spaces. A normal-level panel overlapped full-screen apps. |
+| Window inventory | Per Space: `CGSCopyWindowsWithOptionsAndTags(cid, 0, [space], 0x2, …)`, then `SLSWindowQueryWindows`; keep `level == 0`, `parent == 0`, `(attrs & 0x2 or tags & 0x0400000000000000)` and `(tags & 0x1 or (tags & 0x2 and tags & 0x80000000))`; regular apps only; drop own pid | Includes overflow stages that `CGWindowList` on-screen misses. See `spikes/s3-inventory`. |
+| Stage membership | WindowManager AX tree: `AXApplication → AXGroup → AXList → AXButton`, attribute `AXWindowsIDs` = window ids of one parked stage | Works with the Stage Manager strip auto-hidden. Lists only the visible stages (4 here); overflow stages are missing. |
+| Active stage | Current-Space windows that are on-screen (`kCGWindowIsOnscreen`) and not in any AX stage | Parked visible stages are on-screen but in AX; overflow stages are off-screen. |
+| Activation | `NSRunningApplication.activate`, verify frontmost after ~250 ms, retry with `_SLPSSetFrontProcessWithOptions(psn, wid, 0x200)` + make-key event + `kAXRaiseAction` | Native Stage Manager animation with every path. Public call alone missed ~1 in 5 clicks in the log. |
+| App Exposé | `AXShowExpose` on the app's Dock item (`AXApplicationDockItem`) | Works for non-frontmost apps with the Dock hidden. Never shows full-screen windows — no setting changes that. |
+| Signing | Self-signed identity `Sidestage Local Signing`, fixed bundle id and install path | Accessibility grant survived rebuilds. |
+| Full-screen Spaces | `CGSCopyManagedDisplaySpaces` lists them as `type == 4` | Research probe; each also holds an untitled companion window to drop. |
+
+| Full-screen window id | The Space dictionary's `fs_wid` is the real window, `pid` its app | Spike S8: companion window has other tags; `fs_wid` matched the known window. |
+| Window titles | Without Screen Recording `SLSWindowIteratorCopyTitle` returns nil for every window. AX titles work for current-Space windows only (some apps give none) | Spike S8. So: cache AX titles by window id while a window is on the current Space; fall back to "App — Desktop n" / "App — Full screen". |
+
+| Moving windows between Spaces | Not possible without SIP changes | Spike S9 on 26.7.1: `SLSMoveWindowsToManagedSpace` silently does nothing for another app's window; the `SLSSpaceSetCompatID` + `SLSSetWindowListWorkspace` workaround returns errors (1006). So an item whose windows are elsewhere is shown dimmed with a desktop badge and a click goes there. |
+| Cross-Space activation | Find the AX window with `_AXUIElementCreateWithRemoteToken`, `kAXRaiseAction` first, then front the process | Fronting first gave two animations (stage swap, then Space switch); without the raise the Space never switched. |
+
+| Change signals from Stage Manager | None exist; poll and validate | Probe on 26.7.1: WindowManager accepts no AX notification that fires on a stage change (most return -25207), sends no distributed notification, and `SLSRegisterConnectionNotifyProc` delivered nothing. During every stage swap or Space switch its AX stage list is empty for ~0.6 s while all windows are on screen, then jumps straight to the correct state. |
+| Readings during transitions | The tracker's memory is the reference | A reading whose active stage holds windows remembered in different stages is the animation, not a state: it is published only if it persists 2.5 s. On a Space switch the remembered stages of that Space are shown at once and confirmed by the next clean reading. |
+
+Open: minimized-window tag (bit 60) untested; AX remote-token brute force for titles of
+windows never seen on the current Space (only if the cache proves too thin).
+
+## Vocabulary
+
+- **Window**: a real app window (passes the inventory filter).
+- **Stage**: a set of windows Stage Manager shows together. Always within one Space.
+- **Item**: what the strip draws — one or more app icons. Built from stages.
+- **Item key**: the sorted set of app ids in the item, e.g. `com.google.Chrome` or
+  `com.apple.iCal+com.microsoft.Outlook`. Identity for pins, ordering and animation.
+
+## Rules
+
+### Stages (current Space)
+1. Stages reported by AX are authoritative. The active stage is authoritative.
+2. Every other current-Space window keeps the stage it was last seen in (minus
+   windows that have gone or have since been claimed by an authoritative stage).
+3. Windows never seen in any stage are grouped per app: all such windows of one app form one stage.
+
+### Items
+4. Each stage has an app set. Stages with an identical app set merge into one item.
+   So two Chrome-only stages are one Chrome item; a Chrome+Outlook stage is a separate two-icon item.
+5. Icons inside an item are ordered by window recency (front-to-back order), most recent first.
+6. **Multi-window look** applies to an item when it has more than one stage, or when it is a
+   single-app item whose app also has windows on other Spaces (including full-screen Spaces).
+   Several windows of one app inside one stage are not "multi".
+7. An item is **active** when it contains the active stage. No active stage, no highlight.
+   Which app is frontmost does not matter (helper apps such as Raycast must not move the highlight).
+
+### Ordering and sections
+8. Recency: each time the active stage changes, its item gets the next value of a counter.
+   Items are ordered by that stamp, newest first. Items never stamped come after, ordered by the
+   system's front-to-back app order (best-ranked app in the item).
+9. **Pinned part** (top): items whose key is pinned, in the user's fixed order. Shown only while
+   the item exists on the current Space. Not counted toward the cap.
+10. **Recent part**: all other items in recency order, capped at `maxRecent` (default 5).
+11. Pinned order is stored as a fractional rank per item key; inserting between two neighbours
+    takes the midpoint, with renumbering when precision runs out.
+12. Other Spaces, setting `showOtherSpaces` (default on). Off: only the current Space. On: apps
+    whose windows are all on other Spaces are added as single-app items — in the pinned part
+    if pinned, else in the recent part — drawn dimmed with a desktop-number badge. Such an item
+    has the multi-window look only when the app has more than one window; with one window a
+    click activates it directly (the system switches Space). Stages on other Spaces cannot be
+    read, so the tracker's memory is used: windows last seen together in a stage holding several
+    apps form a multi-app item (merged by app set like rule 4). A Space not visited since launch
+    has no remembered stages and shows per app.
+13. On a full-screen Space the strip shows nothing.
+
+### Click
+14. Item without the multi-window look: activate the front window of its stage. If it is already
+    active, do nothing.
+15. Item with the multi-window look, setting `multiWindowClick`:
+    - `automatic` (default): native App Exposé, unless the app has a full-screen window — then the
+      own window list.
+    - `windowList`: always the own window list (all windows of the app on every Space).
+    - `activateThenChoose`: activate the most recent stage; a click while active opens the chooser.
+16. Multi-app items with more than one stage use the first app's windows for the chooser.
+
+### Settings
+`maxRecent`, `showOtherSpaces`, `multiWindowClick`, `iconSize`,
+`background` (`glass` / `plain` / `none`), `launchAtLogin`, pinned ranks.
+
+## Architecture
+
+Swift Package, built with `swift build`, bundled and signed by script.
+
+- `SidestageCore` — pure Swift, no AppKit, fully unit-tested. Takes immutable snapshots of system
+  state and produces the strip. Owns every rule above.
+- `SidestageSystem` — real implementations: private-symbol bindings (all in one file, resolved with
+  `dlsym`, nil-checked), Spaces, window inventory, stage reader, activation, Exposé, observers.
+- `Sidestage` — the app: panel, SwiftUI views, icon cache, settings window.
+
+Private prototypes are declared by hand, not copied from GPL sources.
+
+## Tried and dropped
+One section per Space (current Space expanded, other Spaces as clickable icon piles): felt
+chaotic in use, and switching Spaces from the strip was not wanted.
+
+## Later
+Edge-hover reveal, zoom padding, thumbnails, multi-display, extra buttons and widgets
+(the strip model is a list of typed items so these slot in), hiding the strip while Exposé is open.

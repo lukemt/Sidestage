@@ -1,0 +1,80 @@
+import Foundation
+import Testing
+@testable import SidestageCore
+
+@Suite struct SettingsTests {
+    private func decode(_ json: String) throws -> SidestageSettings {
+        try JSONDecoder().decode(SidestageSettings.self, from: Data(json.utf8))
+    }
+
+    @Test func missingKeysTakeDefaults() throws {
+        #expect(try decode("{}") == SidestageSettings.default)
+    }
+
+
+    @Test func malformedFieldFallsBack() throws {
+        let s = try decode(#"{"maxRecent":"many","iconSize":64}"#)
+        #expect(s.maxRecent == SidestageSettings.defaultMaxRecent)
+        #expect(s.iconSize == 64)
+    }
+
+    @Test func malformedPinEntryOnlyLosesThatEntry() throws {
+        let s = try decode(#"{"pinnedRanks":[{"key":"a","rank":1},{"key":"b"},{"key":"c","rank":2}]}"#)
+        #expect(s.pinnedRanks.map(\.key) == [ItemKey("a"), ItemKey("c")])
+    }
+
+    @Test func pinnedRanksAreNormalizedOnDecode() throws {
+        let s = try decode(#"{"pinnedRanks":[{"key":"b+a","rank":1},{"key":"a+b","rank":2},{"key":"z","rank":0.5}]}"#)
+        #expect(s.pinnedRanks.map(\.key) == [ItemKey("z"), ItemKey(appIDs: ["a", "b"])])
+    }
+
+
+    @Test func itemKeyRawValueNormalizes() {
+        #expect(ItemKey(rawValue: "b+a+a").rawValue == "a+b")
+        #expect(ItemKey(rawValue: "b+a+a") == ItemKey(appIDs: ["a", "b"]))
+    }
+
+    @Test func chooserLabelFallbacks() {
+        func w(_ kind: SpaceKind, idx: Int?, title: String?) -> WindowInfo {
+            WindowInfo(id: 1, appID: "a", appName: "App", spaceID: 5, spaceKind: kind, order: 0,
+                       spaceIndex: idx, title: title)
+        }
+        #expect(w(.user, idx: 2, title: "Doc").chooserLabel == "Doc")
+        #expect(w(.user, idx: 2, title: " ").chooserLabel == "App — Desktop 2")
+        #expect(w(.fullscreen, idx: nil, title: nil).chooserLabel == "App — Full screen")
+        #expect(w(.user, idx: nil, title: nil).chooserLabel == "App")
+    }
+
+    @Test func builderAndResolverTolerateFullScreenSnapshot() {
+        let s = SystemSnapshot(
+            currentSpaceID: 7, currentSpaceIsFullScreen: true,
+            windows: [WindowInfo(id: 1, appID: "a", appName: "a", spaceID: 7, spaceKind: .fullscreen, order: 0)],
+            activeStage: [1])
+        var engine = StripEngine()
+        let out = engine.update(snapshot: s, settings: .default)
+        #expect(out.strip.isEmpty)
+        #expect(engine.recency.stamps.isEmpty)
+        for item in out.items {
+            _ = ClickResolver.resolve(item, snapshot: s, mode: .automatic)
+        }
+    }
+
+    @Test func unknownEnumFallsBackOnlyForThatField() throws {
+        let s = try decode(#"{"multiWindowClick":"nope","maxRecent":9,"background":"plain"}"#)
+        #expect(s.multiWindowClick == .automatic)
+        #expect(s.maxRecent == 9)
+        #expect(s.background == .plain)
+    }
+
+    @Test func fullRoundTripAndOldKeysAreIgnored() throws {
+        let original = SidestageSettings(
+            maxRecent: 3, showOtherSpaces: false, multiWindowClick: .windowList,
+            iconSize: 40, background: .none, launchAtLogin: true,
+            pinnedRanks: [PinnedRank(key: ItemKey("a"), rank: 1)])
+        let data = try JSONEncoder().encode(original)
+        #expect(try JSONDecoder().decode(SidestageSettings.self, from: data) == original)
+        // Settings written by earlier versions still load.
+        let old = try decode(#"{"pinnedFilter":"allSpaces","pileMaxIcons":2,"maxRecent":7}"#)
+        #expect(old.maxRecent == 7 && old.showOtherSpaces)
+    }
+}

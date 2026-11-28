@@ -1,0 +1,88 @@
+// The contract between the strip views (SwiftUI) and the app model. Views read only these
+// types and report user intent through `StripActionHandler`; they never touch system code.
+
+import AppKit
+import Observation
+import SidestageCore
+
+/// Layout constants shared by the views and the panel controller.
+enum StripLayout {
+    /// Name of the coordinate space attached to the outermost strip view. Its origin is the
+    /// top-left of the hosting view (NSHostingView is flipped), so rects in it can be passed
+    /// straight to `NSMenu.popUp(positioning:at:in:)` with the hosting view.
+    static let coordinateSpaceName = "sidestage.strip"
+    /// Distance of the panel from the left screen edge, in points.
+    static let screenEdgeInset: CGFloat = 4
+    /// Horizontal space around the icon column; the panel width is `iconSize + horizontalChrome`.
+    static let horizontalChrome: CGFloat = 16
+    /// Padding inside the background around the icon column (top/bottom and sides).
+    static let contentPadding: CGFloat = 6
+    /// Corner radius of the strip background.
+    static let backgroundCornerRadius: CGFloat = 14
+    /// Valid icon size range (settings slider).
+    static let iconSizeRange: ClosedRange<Double> = 32...64
+
+    /// Exact panel width for an icon size.
+    static func panelWidth(iconSize: Double) -> CGFloat {
+        CGFloat(iconSize) + horizontalChrome
+    }
+}
+
+/// One strip item as the views draw it.
+struct StripItemViewModel: Identifiable, Equatable {
+    /// `StripItem.id` ("app:" + item key); stable across refreshes, used for animation.
+    let id: String
+    let key: ItemKey
+    /// App icons, most recent app first (first is drawn on top). Never empty. Already
+    /// rasterised at the strip's icon size and display scale; draw them, do not resize upward.
+    let icons: [NSImage]
+    /// App names in the same order as `icons` (tooltip / accessibility label).
+    let appNames: [String]
+    /// Contains the active stage: draw the unmistakable active highlight.
+    let isActive: Bool
+    /// Rule 6: draw the "stack" treatment.
+    let hasMultiWindowLook: Bool
+    /// In the pinned section (context menu shows "Unpin" and the move entries).
+    let isPinned: Bool
+    /// Pinned items only: a visible pinned item exists above / below this one.
+    let canMoveUp: Bool
+    let canMoveDown: Bool
+    /// Set when every window of the item is on another Space: the desktop number, or a
+    /// full-screen glyph. The item is drawn dimmed with this badge; a click goes there.
+    var elsewhereBadge: String? = nil
+}
+
+/// User intents raised by the strip views. Implemented by the app model.
+@MainActor
+protocol StripActionHandler: AnyObject {
+    /// Primary click on an item. `anchor` is the item's frame in `StripLayout.coordinateSpaceName`.
+    func click(itemID: String, anchor: CGRect)
+    /// Pin when unpinned, unpin when pinned.
+    func togglePin(itemID: String)
+    func moveUp(itemID: String)
+    func moveDown(itemID: String)
+    /// Click on the Accessibility warning item.
+    func openAccessibilitySettings()
+    func openSettings()
+    func quit()
+}
+
+/// Everything the strip views display. Owned and mutated by the app model on the main actor.
+@MainActor
+@Observable
+final class StripViewState {
+    var pinned: [StripItemViewModel] = []
+    var recent: [StripItemViewModel] = []
+    /// Icon edge length in points (settings.iconSize, clamped to `StripLayout.iconSizeRange`).
+    var iconSize: Double = SidestageSettings.defaultIconSize
+    var background: StripBackground = .glass
+    /// Show the small Accessibility warning item at the top of the strip.
+    var showsPermissionWarning: Bool = false
+
+    @ObservationIgnored weak var handler: StripActionHandler?
+
+    init() {}
+
+    /// Nothing to draw (the panel is hidden in this state).
+    var isEmpty: Bool { pinned.isEmpty && recent.isEmpty && !showsPermissionWarning }
+}
