@@ -17,6 +17,12 @@ public enum StripBackground: String, Sendable, Hashable, Codable, CaseIterable {
     case none
 }
 
+/// Where the loose windows (rule 17) sit relative to the strip.
+public enum LooseWindowsPosition: String, Sendable, Hashable, Codable, CaseIterable {
+    case top
+    case bottom
+}
+
 /// Fractional rank of one pinned item key (rule 11). Lower rank = higher in the strip.
 /// Invariant (maintained by `RankStore`): `rank` is finite; keys are unique within a list.
 public struct PinnedRank: Sendable, Hashable, Codable {
@@ -53,6 +59,9 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
     public var otherSpaceOpacity: Double
     /// Show the desktop-number badge on items from other Spaces.
     public var showSpaceNumbers: Bool
+    /// Rule 17: show windows of apps that have no stage (menu-bar apps and the like).
+    public var showLooseWindows: Bool
+    public var looseWindowsPosition: LooseWindowsPosition
     public var launchAtLogin: Bool
     /// Pinned item ranks; wrap in `RankStore(ranks:)` to read or edit the pinned order.
     public var pinnedRanks: [PinnedRank]
@@ -77,6 +86,8 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         showSectionDivider: Bool = false,
         otherSpaceOpacity: Double = SidestageSettings.defaultOtherSpaceOpacity,
         showSpaceNumbers: Bool = true,
+        showLooseWindows: Bool = true,
+        looseWindowsPosition: LooseWindowsPosition = .bottom,
         launchAtLogin: Bool = false,
         pinnedRanks: [PinnedRank] = []
     ) {
@@ -90,6 +101,8 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         self.showSectionDivider = showSectionDivider
         self.otherSpaceOpacity = otherSpaceOpacity
         self.showSpaceNumbers = showSpaceNumbers
+        self.showLooseWindows = showLooseWindows
+        self.looseWindowsPosition = looseWindowsPosition
         self.launchAtLogin = launchAtLogin
         self.pinnedRanks = pinnedRanks
     }
@@ -123,7 +136,7 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
     private enum CodingKeys: String, CodingKey {
         case maxRecent, showOtherSpaces, multiWindowClick, iconSize, background,
             itemSpacing, sectionSpacing, showSectionDivider, otherSpaceOpacity, showSpaceNumbers,
-            launchAtLogin, pinnedRanks
+            showLooseWindows, looseWindowsPosition, launchAtLogin, pinnedRanks
     }
 
     public init(from decoder: any Decoder) throws {
@@ -149,6 +162,11 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
             ?? d.otherSpaceOpacity
         showSpaceNumbers =
             (try? c.decodeIfPresent(Bool.self, forKey: .showSpaceNumbers)) ?? d.showSpaceNumbers
+        showLooseWindows =
+            (try? c.decodeIfPresent(Bool.self, forKey: .showLooseWindows)) ?? d.showLooseWindows
+        looseWindowsPosition =
+            (try? c.decodeIfPresent(LooseWindowsPosition.self, forKey: .looseWindowsPosition))
+            ?? d.looseWindowsPosition
         launchAtLogin =
             (try? c.decodeIfPresent(Bool.self, forKey: .launchAtLogin)) ?? d.launchAtLogin
         let lossy = (try? c.decodeIfPresent([LossyPinnedRank].self, forKey: .pinnedRanks)) ?? []
@@ -174,6 +192,8 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         try c.encode(showSectionDivider, forKey: .showSectionDivider)
         try c.encode(otherSpaceOpacity, forKey: .otherSpaceOpacity)
         try c.encode(showSpaceNumbers, forKey: .showSpaceNumbers)
+        try c.encode(showLooseWindows, forKey: .showLooseWindows)
+        try c.encode(looseWindowsPosition, forKey: .looseWindowsPosition)
         try c.encode(launchAtLogin, forKey: .launchAtLogin)
         try c.encode(pinnedRanks, forKey: .pinnedRanks)
     }

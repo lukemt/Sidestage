@@ -15,7 +15,7 @@ public final class SystemWindowActivator: WindowActivator {
     public func activate(windowID: WindowID, appID: AppID) async -> Bool {
         let started = Date()
         let snapshot = snapshotProvider()
-        let window = snapshot?.window(windowID)
+        let window = snapshot?.anyWindow(windowID)
 
         let pid: pid_t
         if let serverPID = PrivateAPI.queryWindows([windowID])[windowID]?.pid {

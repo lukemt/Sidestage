@@ -313,6 +313,9 @@ final class StripModel: StripActionHandler {
                 result.append(StripSig(key: g.key, isActive: g.isActive, multi: g.hasMultiWindowLook, pinned: pinned))
             }
         }
+        for item in strip.loose {
+            result.append(StripSig(key: ItemKey(item.id), isActive: false, multi: false, pinned: false))
+        }
         return result
     }
 
@@ -335,7 +338,8 @@ final class StripModel: StripActionHandler {
         log.write(
             "STRIP pinned=[\(pinned.map(\.key.rawValue).joined(separator: ","))] "
                 + "recent=[\(recent.map(\.key.rawValue).joined(separator: ","))] "
-                + "active=\(active) multi=[\(multi.joined(separator: ","))]")
+                + "active=\(active) multi=[\(multi.joined(separator: ","))] "
+                + "loose=[\(strip.loose.map(\.appID).joined(separator: ","))]")
     }
 
     // MARK: Publishing
@@ -372,6 +376,11 @@ final class StripModel: StripActionHandler {
             state.showsSpaceNumbers = settings.settings.showSpaceNumbers
             changed = true
         }
+        let looseAtTop = settings.settings.looseWindowsPosition == .top
+        if state.looseAtTop != looseAtTop {
+            state.looseAtTop = looseAtTop
+            changed = true
+        }
         if state.showsSectionDivider != settings.settings.showSectionDivider {
             state.showsSectionDivider = settings.settings.showSectionDivider
             changed = true
@@ -401,8 +410,15 @@ final class StripModel: StripActionHandler {
                 isPinned: pinned, canMoveUp: pinned && index > group.lowerBound,
                 canMoveDown: pinned && index < group.upperBound - 1,
                 elsewhereBadge: elsewhereBadge(for: g),
-                startsGroup: pinned && groupStarts.contains(index))
+                startsGroup: pinned && groupStarts.contains(index),
+                pileLayers: g.multiWindowCount == 2 ? 2 : 3)
         }
+        let loose = strip.loose.map {
+            LooseItemViewModel(
+                id: $0.id, icon: icons.icon(for: $0.appID, size: size),
+                appName: $0.appName, windowCount: $0.windowIDs.count)
+        }
+        if state.loose != loose { state.loose = loose; changed = true }
         let pinned = pinnedGroups.enumerated().map {
             model($1.0, $1.1, pinned: true, index: $0, count: pinnedGroups.count)
         }
@@ -473,6 +489,42 @@ final class StripModel: StripActionHandler {
         }
     }
 
+    /// Test seam: the app id of Sidestage itself (its settings window is a loose window too).
+    @ObservationIgnored var ownAppID: AppID = AppIdentity.appID(for: .current)
+
+    func clickLoose(itemID: String) {
+        guard let item = strip.loose.first(where: { $0.id == itemID }),
+              let front = item.windowIDs.first
+        else {
+            log.write("CLICK unknown loose item=\(itemID)")
+            return
+        }
+        log.write("CLICK loose app=\(item.appID) windows=\(item.windowIDs) -> wid=\(front)")
+        if item.appID == ownAppID {
+            openSettingsHandler?()
+            return
+        }
+        // A floating panel on another desktop does not pull the desktop along when raised. So
+        // go there through a normal window of that desktop first, then raise the panel.
+        if let snapshot, let window = snapshot.anyWindow(front),
+           window.spaceID != snapshot.currentSpaceID,
+           let door = Self.doorWindow(to: window, in: snapshot) {
+            log.write("CLICK loose wid=\(front) is on space=\(window.spaceID): going through wid=\(door.id) app=\(door.appID)")
+            runActivation(windowID: door.id, appID: door.appID, then: (front, item.appID, window.spaceID))
+        } else {
+            runActivation(windowID: front, appID: item.appID)
+        }
+    }
+
+    /// The normal window used to reach the desktop of a loose window: one of the same app if
+    /// that desktop has one, else its front window. Nil when the desktop has no normal window.
+    static func doorWindow(to loose: WindowInfo, in snapshot: SystemSnapshot) -> WindowInfo? {
+        let there = snapshot.windows
+            .filter { $0.spaceID == loose.spaceID && !$0.isMinimized }
+            .sorted { ($0.order, $0.id) < ($1.order, $1.id) }
+        return there.first { $0.appID == loose.appID } ?? there.first
+    }
+
     private func describe(_ action: ClickAction) -> String {
         switch action {
         case .none: "none"
@@ -482,8 +534,10 @@ final class StripModel: StripActionHandler {
         }
     }
 
-    private func runActivation(windowID: WindowID, appID: AppID) {
-        if let snapshot, let window = snapshot.window(windowID), window.spaceID != snapshot.currentSpaceID {
+    private func runActivation(
+        windowID: WindowID, appID: AppID, then: (windowID: WindowID, appID: AppID, space: SpaceID)? = nil
+    ) {
+        if let snapshot, let window = snapshot.anyWindow(windowID), window.spaceID != snapshot.currentSpaceID {
             crossSpaceActivationUntil = Date().addingTimeInterval(1.5)
             crossSpaceTarget = windowID
             crossSpaceOrigin = snapshot.currentSpaceID
@@ -499,6 +553,19 @@ final class StripModel: StripActionHandler {
             }
             let ms = Int(Date().timeIntervalSince(start) * 1000)
             log.write("ACTIVATE wid=\(windowID) app=\(appID) ok=\(ok) ms=\(ms)")
+            if let then {
+                // Wait for the desktop switch to finish, then raise the loose window there.
+                var arrived = false
+                for _ in 0..<20 {
+                    if services.inventory.currentSpace()?.id == then.space { arrived = true; break }
+                    try? await Task.sleep(for: .milliseconds(100))
+                    if Task.isCancelled { return }
+                }
+                try? await Task.sleep(for: .milliseconds(arrived ? 350 : 0))
+                if Task.isCancelled { return }
+                let raised = await services.activator.activate(windowID: then.windowID, appID: then.appID)
+                log.write("ACTIVATE loose wid=\(then.windowID) app=\(then.appID) arrived=\(arrived) ok=\(raised)")
+            }
             scheduleRefresh(after: 0.05)
         }
     }

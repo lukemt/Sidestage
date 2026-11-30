@@ -129,4 +129,27 @@ struct StripViewLayout {
         activeWide.itemSpacing = 10
         #expect(measure(activeWide).height == measure(wide).height)
     }
+
+    @Test func looseItemsDoNotChangeTheStripSize() {
+        let plain = state(recent: [item("a"), item("b")])
+        let withLoose = state(recent: [item("a"), item("b")])
+        withLoose.loose = [
+            LooseItemViewModel(
+                id: "loose:x", icon: NSImage(size: NSSize(width: 48, height: 48)),
+                appName: "X", windowCount: 1)
+        ]
+        #expect(measure(withLoose) == measure(plain))
+        withLoose.looseAtTop = true
+        #expect(measure(withLoose) == measure(plain))
+        #expect(!withLoose.isEmpty && !withLoose.stripIsEmpty)
+        let onlyLoose = state()
+        onlyLoose.loose = withLoose.loose
+        #expect(onlyLoose.stripIsEmpty && !onlyLoose.isEmpty)
+    }
+
+    @Test func twoLayerPileLaysOut() {
+        var two = item("a", multi: true)
+        two.pileLayers = 2
+        #expect(measure(state(recent: [two])) == measure(state(recent: [item("a", multi: true)])))
+    }
 }

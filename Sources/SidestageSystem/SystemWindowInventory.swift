@@ -57,11 +57,162 @@ public final class SystemWindowInventory: WindowInventoryProvider {
                 rows.merge(PrivateAPI.queryWindows(union)) { _, new in new }
             }
         }
+        var spaceOf: [WindowID: SpaceID] = [:]
+        for (space, ids) in allIDs { for id in ids where spaceOf[id] == nil || space == currentID { spaceOf[id] = space } }
+        logWindowChanges(rows: rows, apps: apps, spaceOf: spaceOf)
         var windows = Self.assemble(
             spaces: descriptors, currentSpaceID: currentID, visibleIDs: visibleIDs, allIDs: allIDs,
             rows: rows, apps: apps)
         applyTitles(&windows, currentID: currentID, rows: rows, descriptors: descriptors)
         return windows
+    }
+
+    /// Rule 17: windows that belong to no stage, on every desktop, the current one first and
+    /// front to back within each:
+    /// - real windows of accessory apps (menu-bar apps and the like, Sidestage itself included);
+    /// - floating panels of any app, such as an incoming-call window.
+    public func looseWindows() -> [WindowInfo] {
+        let descriptors = spaces()
+        guard let current = currentSpace(in: descriptors), current.kind == .user else { return [] }
+        let ordered = descriptors.filter { $0.id == current.id }
+            + descriptors.filter { $0.id != current.id && $0.kind == .user }
+        var apps: [pid_t: (descriptor: AppDescriptor, accessory: Bool)?] = [:]
+        var seen = Set<WindowID>()
+        var result: [WindowInfo] = []
+        for space in ordered {
+            let ids = PrivateAPI.windowIDs(inSpace: space.id, options: PrivateAPI.spaceWindowsVisible)
+            guard !ids.isEmpty else { continue }
+            let rows = PrivateAPI.queryWindows(ids)
+            var order = 0
+            for id in ids where !seen.contains(id) {
+                guard let row = rows[id] else { continue }
+                let real = WindowFilter.isRealWindow(row)
+                let panel = WindowFilter.isFloatingPanel(row) || WindowFilter.isPanelAtNormalLevel(row)
+                guard real || panel else { continue }
+                if apps[row.pid] == nil {
+                    var entry: (descriptor: AppDescriptor, accessory: Bool)?
+                    if let app = NSRunningApplication(processIdentifier: row.pid), !app.isTerminated,
+                        app.activationPolicy != .prohibited
+                    {
+                        entry = (
+                            AppDescriptor(
+                                appID: AppIdentity.appID(for: app), name: AppIdentity.displayName(for: app)),
+                            app.activationPolicy == .accessory
+                        )
+                    }
+                    apps.updateValue(entry, forKey: row.pid)
+                }
+                guard let app = apps[row.pid] ?? nil else { continue }
+                if real {
+                    // A real window of a regular app has a stage and is in the main inventory.
+                    guard app.accessory else { continue }
+                } else {
+                    // Above the utility level only regular apps count (a ringing-call banner);
+                    // accessory apps keep their menu-bar and notification windows there.
+                    guard row.pid != AppIdentity.ownPID, row.level <= 19 || !app.accessory,
+                        Self.isLargeEnough(id)
+                    else { continue }
+                }
+                seen.insert(id)
+                result.append(
+                    WindowInfo(
+                        id: id, appID: app.descriptor.appID, appName: app.descriptor.name,
+                        spaceID: space.id, spaceKind: .user, order: order,
+                        spaceIndex: space.userIndex))
+                order += 1
+            }
+        }
+        return result
+    }
+
+    /// Floating panels smaller than this are tool tips, badges and the like.
+    private static func isLargeEnough(_ id: WindowID) -> Bool {
+        guard let entry = (CGWindowListCopyWindowInfo([.optionIncludingWindow], id) as? [[String: Any]])?.first,
+            let rect = (entry[kCGWindowBounds as String] as? NSDictionary)
+                .flatMap({ CGRect(dictionaryRepresentation: $0) })
+        else { return false }
+        return rect.width >= 100 && rect.height >= 60
+    }
+
+    /// Diagnostics (`--dump-rejected`): every top-level window of a regular or accessory app, on
+    /// any Space, that the inventory filter drops — one line each with the values the filter reads.
+    public func rejectedWindowsReport(includeAccepted: Bool = false) -> [String] {
+        var bounds: [WindowID: (CGRect, Bool, String)] = [:]
+        if let list = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] {
+            for entry in list {
+                guard let id = entry[kCGWindowNumber as String] as? UInt32 else { continue }
+                let rect = (entry[kCGWindowBounds as String] as? NSDictionary)
+                    .flatMap { CGRect(dictionaryRepresentation: $0) } ?? .zero
+                bounds[id] = (
+                    rect, (entry[kCGWindowIsOnscreen as String] as? Bool) ?? false,
+                    (entry[kCGWindowName as String] as? String) ?? "")
+            }
+        }
+        var lines: [String] = []
+        for space in spaces() {
+            let ids = PrivateAPI.windowIDs(inSpace: space.id, options: PrivateAPI.spaceWindowsIncludingMinimized)
+            let rows = PrivateAPI.queryWindows(ids)
+            for id in ids {
+                guard let row = rows[id], row.parentID == 0,
+                    includeAccepted || !WindowFilter.isRealWindow(row),
+                    let app = NSRunningApplication(processIdentifier: row.pid),
+                    app.activationPolicy != .prohibited
+                else { continue }
+                let info = bounds[id]
+                let size = info.map { "\(Int($0.0.width))x\(Int($0.0.height))" } ?? "?"
+                lines.append(
+                    (WindowFilter.isRealWindow(row) ? "REAL " : "")
+                        + "space=\(space.id) wid=\(id) app=\(AppIdentity.appID(for: app)) "
+                        + "policy=\(app.activationPolicy.rawValue) level=\(row.level) "
+                        + "tags=\(String(row.tags, radix: 16)) attrs=\(String(row.attributes, radix: 16)) "
+                        + "size=\(size) onscreen=\(info?.1 ?? false) name=\(info?.2 ?? "")")
+            }
+        }
+        return lines
+    }
+
+    private var trackedWindows: [WindowID: String] = [:]
+
+    /// Diagnostics: one `WIN` log line whenever a top-level window of a regular app appears,
+    /// changes (level, tags, attributes, Space, accepted or not) or goes. Covers the windows the
+    /// inventory accepts and every window between the normal and the menu-bar level, so the
+    /// log shows what a call window is at each moment.
+    private func logWindowChanges(
+        rows: [WindowID: WindowServerRow], apps: [pid_t: AppDescriptor], spaceOf: [WindowID: SpaceID]
+    ) {
+        var now: [WindowID: String] = [:]
+        for (id, row) in rows where row.parentID == 0 {
+            guard let app = apps[row.pid] else { continue }
+            let real = WindowFilter.isRealWindow(row)
+            guard real || (1...25).contains(row.level) || WindowFilter.isPanelAtNormalLevel(row)
+                || WindowFilter.isMinimizedRealWindow(row)
+            else { continue }
+            now[id] = "\(app.appID) \(real ? "real" : "dropped") level=\(row.level) "
+                + "tags=\(String(row.tags, radix: 16)) attrs=\(String(row.attributes, radix: 16)) "
+                + "space=\(spaceOf[id].map(String.init) ?? "?")"
+        }
+        guard now != trackedWindows else { return }
+        func detail(_ id: WindowID) -> String {
+            guard let entry = (CGWindowListCopyWindowInfo([.optionIncludingWindow], id) as? [[String: Any]])?.first
+            else { return "" }
+            let rect = (entry[kCGWindowBounds as String] as? NSDictionary)
+                .flatMap { CGRect(dictionaryRepresentation: $0) } ?? .zero
+            return " size=\(Int(rect.width))x\(Int(rect.height))"
+                + " onscreen=\((entry[kCGWindowIsOnscreen as String] as? Bool) ?? false)"
+                + " name=\((entry[kCGWindowName as String] as? String) ?? "")"
+        }
+        let first = trackedWindows.isEmpty
+        for (id, text) in now.sorted(by: { $0.key < $1.key }) where trackedWindows[id] != text {
+            // The first reading after launch would list every window; only the odd ones matter.
+            if first && text.contains(" real level=0 ") && text.hasSuffix("1 attrs=3 space=" + (spaceOf[id].map(String.init) ?? "?")) {
+                continue
+            }
+            SystemLog.log("WIN \(trackedWindows[id] == nil ? "+" : "~") wid=\(id) \(text)\(detail(id))")
+        }
+        for (id, text) in trackedWindows.sorted(by: { $0.key < $1.key }) where now[id] == nil {
+            SystemLog.log("WIN - wid=\(id) \(text)")
+        }
+        trackedWindows = now
     }
 
     private var unresponsiveUntil: [pid_t: Date] = [:]

@@ -103,17 +103,23 @@ struct StripItemView: View {
 
     /// The icons inside an `iconSize` square, centred in the cell.
     /// - One app, one window: the icon at full size.
-    /// - Multi-window look: a pile of the same icon, the front one at the bottom and two smaller,
-    ///   dimmer copies peeking out above it.
+    /// - Multi-window look: a pile of the same icon, the front one at the bottom and smaller,
+    ///   dimmer copies peeking out above it: one copy for two windows, two for more.
     /// - Several apps sharing a stage: the icons overlapping along the diagonal.
     private var iconGroup: some View {
         let icons = Array(model.icons.prefix(3))
         return ZStack {
             if icons.count == 1, let image = icons.first {
                 if model.hasMultiWindowLook {
-                    pileLayer(image, scale: 0.58, top: 0.0, opacity: 0.45)
-                    pileLayer(image, scale: 0.70, top: 0.08, opacity: 0.72)
-                    pileLayer(image, scale: 0.82, top: 0.18, opacity: 1)
+                    if model.pileLayers == 2 {
+                        // Exactly two windows: two layers, so the pile does not promise more.
+                        pileLayer(image, scale: 0.70, top: 0.02, opacity: 0.6)
+                        pileLayer(image, scale: 0.86, top: 0.14, opacity: 1)
+                    } else {
+                        pileLayer(image, scale: 0.58, top: 0.0, opacity: 0.45)
+                        pileLayer(image, scale: 0.70, top: 0.08, opacity: 0.72)
+                        pileLayer(image, scale: 0.82, top: 0.18, opacity: 1)
+                    }
                 } else {
                     iconImage(image, side: iconSize)
                 }

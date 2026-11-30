@@ -122,4 +122,14 @@ import Testing
         #expect(s.effectiveItemSpacing == 0)
         #expect(try decode(#"{"itemSpacing":"x"}"#).itemSpacing == 10)
     }
+
+    @Test func looseWindowSettingsRoundTripAndDefault() throws {
+        #expect(SidestageSettings.default.showLooseWindows)
+        #expect(SidestageSettings.default.looseWindowsPosition == .bottom)
+        let s = SidestageSettings(showLooseWindows: false, looseWindowsPosition: .top)
+        let data = try JSONEncoder().encode(s)
+        #expect(try JSONDecoder().decode(SidestageSettings.self, from: data) == s)
+        let bad = try decode(#"{"looseWindowsPosition":"left","showLooseWindows":false}"#)
+        #expect(bad.looseWindowsPosition == .bottom && !bad.showLooseWindows)
+    }
 }

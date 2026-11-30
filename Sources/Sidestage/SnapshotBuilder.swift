@@ -38,7 +38,7 @@ struct SnapshotBuilder {
         return SystemSnapshot(
             currentSpaceID: space.id, currentSpaceIsFullScreen: false, windows: windows,
             axStages: stages, activeStage: active, appFrontOrder: front,
-            spaceOrder: order)
+            spaceOrder: order, looseWindows: inventory.looseWindows())
     }
 
     /// Stage Manager's "Show windows from an application: One at a Time"

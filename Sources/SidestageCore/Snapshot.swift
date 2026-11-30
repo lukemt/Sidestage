@@ -22,6 +22,9 @@ public struct SystemSnapshot: Sendable, Hashable, Codable {
     /// Every Space in Mission Control order (left to right, full-screen Spaces included).
     /// Empty when the system layer does not know it.
     public var spaceOrder: [SpaceID]
+    /// Rule 17: windows without a stage, on any desktop, the current one first: real windows of
+    /// apps that are not regular ones, and floating panels of any app. Never part of `windows`.
+    public var looseWindows: [WindowInfo]
 
     public init(
         currentSpaceID: SpaceID,
@@ -30,8 +33,10 @@ public struct SystemSnapshot: Sendable, Hashable, Codable {
         axStages: [[WindowID]] = [],
         activeStage: [WindowID] = [],
         appFrontOrder: [AppID] = [],
-        spaceOrder: [SpaceID] = []
+        spaceOrder: [SpaceID] = [],
+        looseWindows: [WindowInfo] = []
     ) {
+        self.looseWindows = looseWindows
         self.spaceOrder = spaceOrder
         self.currentSpaceID = currentSpaceID
         self.currentSpaceIsFullScreen = currentSpaceIsFullScreen
@@ -44,6 +49,11 @@ public struct SystemSnapshot: Sendable, Hashable, Codable {
     /// The first window with this id, if any.
     public func window(_ id: WindowID) -> WindowInfo? {
         windows.first { $0.id == id }
+    }
+
+    /// The window with this id among `windows` and `looseWindows`.
+    public func anyWindow(_ id: WindowID) -> WindowInfo? {
+        window(id) ?? looseWindows.first { $0.id == id }
     }
 
     /// Windows keyed by id (first occurrence wins on duplicates).

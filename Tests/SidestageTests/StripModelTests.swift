@@ -13,6 +13,8 @@ import Testing
     func allWindows() -> [WindowInfo] { windows }
     var order: [SpaceID] = []
     func spaceOrder() -> [SpaceID] { order }
+    var loose: [WindowInfo] = []
+    func looseWindows() -> [WindowInfo] { loose }
 }
 
 @MainActor private final class FakeStageReader: StageReader {
@@ -375,5 +377,71 @@ struct StripModelTests {
         #expect(rig.model.state.otherSpaceOpacity == 0.9)
         #expect(!rig.model.state.showsSpaceNumbers)
         rig.model.stop()
+    }
+
+    @Test func pileHasTwoLayersForExactlyTwoWindows() {
+        let rig = Rig()
+        // A: two stages, two windows. B: two stages, three windows.
+        rig.inventory.windows = [
+            rig.win(1, "A", order: 0), rig.win(2, "A", order: 1),
+            rig.win(3, "B", order: 2), rig.win(4, "B", order: 3), rig.win(5, "B", order: 4),
+        ]
+        rig.reader.active = [1]
+        rig.reader.parked = [[2], [3], [4, 5]]
+        rig.front.order = ["A", "B"]
+        rig.model.refresh()
+        let all = rig.model.state.pinned + rig.model.state.recent
+        let layers = Dictionary(uniqueKeysWithValues: all.map { ($0.key.rawValue, $0.pileLayers) })
+        #expect(all.map(\.hasMultiWindowLook) == [true, true])
+        #expect(layers == ["A": 2, "B": 3])
+    }
+
+    @Test func looseWindowsArePublishedAndClickActivatesTheFrontOne() async {
+        let rig = Rig()
+        rig.twoStages()
+        rig.inventory.loose = [rig.win(50, "menu.app", order: 0), rig.win(51, "menu.app", order: 1)]
+        rig.model.refresh()
+        #expect(rig.model.state.loose.map(\.id) == ["loose:menu.app"])
+        #expect(rig.model.state.loose.first?.windowCount == 2)
+        #expect((rig.model.state.pinned + rig.model.state.recent).count == 2)
+
+        rig.model.clickLoose(itemID: "loose:menu.app")
+        await rig.model.lastActionTask?.value
+        #expect(rig.activator.activated.map(\.0) == [50])
+
+        // Sidestage's own window: the settings handler, not the activator.
+        var opened = 0
+        rig.model.openSettingsHandler = { opened += 1 }
+        rig.model.ownAppID = "menu.app"
+        rig.model.clickLoose(itemID: "loose:menu.app")
+        #expect(opened == 1)
+        #expect(rig.activator.activated.count == 1)
+
+        rig.settings.settings.looseWindowsPosition = .top
+        rig.settings.settings.showLooseWindows = false
+        rig.model.refresh(force: true)
+        #expect(rig.model.state.looseAtTop)
+        #expect(rig.model.state.loose.isEmpty)
+    }
+
+    @Test func looseWindowOnAnotherDesktopIsReachedThroughANormalWindowThere() async {
+        let rig = Rig()
+        rig.twoStages()
+        // Desktop 7 holds a window of B (front) and one of the caller app C; C's call panel is loose.
+        rig.inventory.windows += [rig.win(70, "B2", order: 0, space: 7), rig.win(71, "C", order: 1, space: 7)]
+        let panel = rig.win(72, "C", order: 0, space: 7)
+        rig.inventory.loose = [panel]
+        rig.model.refresh()
+        let snapshot = rig.model.snapshot!
+        #expect(StripModel.doorWindow(to: panel, in: snapshot)?.id == 71)
+        var other = panel
+        other.appID = "Z"
+        #expect(StripModel.doorWindow(to: other, in: snapshot)?.id == 70)
+        other.spaceID = 99
+        #expect(StripModel.doorWindow(to: other, in: snapshot) == nil)
+
+        rig.model.clickLoose(itemID: "loose:C")
+        await rig.model.lastActionTask?.value
+        #expect(rig.activator.activated.map(\.0) == [71, 72])
     }
 }

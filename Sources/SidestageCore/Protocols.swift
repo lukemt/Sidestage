@@ -23,6 +23,14 @@ public protocol WindowInventoryProvider: AnyObject {
     func allWindows() -> [WindowInfo]
     /// Ids of every Space in Mission Control order (left to right, full-screen Spaces included).
     func spaceOrder() -> [SpaceID]
+    /// Rule 17: windows without a stage on every desktop, the current one first: real windows
+    /// of apps that are not regular ones (Sidestage's own included) and floating panels of any
+    /// app. Empty on a full-screen Space.
+    func looseWindows() -> [WindowInfo]
+}
+
+extension WindowInventoryProvider {
+    public func looseWindows() -> [WindowInfo] { [] }
 }
 
 /// Stage membership from the WindowManager AX tree (DESIGN.md "Stage membership").

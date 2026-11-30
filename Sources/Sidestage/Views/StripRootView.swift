@@ -19,7 +19,9 @@ struct StripRootView: View {
         state.pinned.map(\.id)
             + state.recent.map(\.id)
             + state.pinned.filter(\.startsGroup).map { "gap." + $0.id }
+            + state.loose.map(\.id)
             + (state.showsPermissionWarning ? ["sidestage.warning"] : [])
+            + ["loose.top:\(state.looseAtTop)"]
             + ["gap:\(state.sectionSpacing):\(state.showsSectionDivider):\(state.itemSpacing)"]
     }
 
@@ -52,6 +54,22 @@ struct StripRootView: View {
                 state.sectionSpacing - StripLayout.cellSpacing(iconGap: state.itemSpacing),
                 showsLine ? 1 : 0))
         .accessibilityHidden(true)
+    }
+
+    /// The loose items keep the section gap from the strip.
+    private var looseDistance: CGFloat {
+        max(CGFloat(state.sectionSpacing), StripLayout.looseMinGap)
+    }
+
+    @ViewBuilder private var looseColumn: some View {
+        if !state.loose.isEmpty {
+            VStack(spacing: max(CGFloat(state.itemSpacing), StripLayout.looseMinGap)) {
+                ForEach(state.loose) { item in
+                    LooseItemView(model: item, iconSize: state.iconSize, handler: state.handler)
+                        .transition(itemTransition)
+                }
+            }
+        }
     }
 
     var body: some View {
@@ -88,10 +106,17 @@ struct StripRootView: View {
         .frame(width: StripLayout.panelWidth(iconSize: iconSize))
         .background(StripBackgroundView(style: state.background))
         // Nothing to show (an empty Space with other Spaces hidden): no empty pill either.
-        .opacity(state.isEmpty ? 0 : 1)
+        .opacity(state.stripIsEmpty ? 0 : 1)
         .contextMenu {
             Button("Settings…") { state.handler?.openSettings() }
             Button("Quit Sidestage") { state.handler?.quit() }
+        }
+        // The loose windows hang above or below the strip as an overlay, so the strip itself
+        // stays centred where it is.
+        .overlay(alignment: state.looseAtTop ? .top : .bottom) {
+            looseColumn
+                .alignmentGuide(.top) { $0.height + looseDistance }
+                .alignmentGuide(.bottom) { _ in -looseDistance }
         }
         // The outermost flexible frame makes the named space coincide with the hosting view
         // bounds, even when the panel is temporarily taller than the content.

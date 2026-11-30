@@ -10,6 +10,7 @@ public enum StripComposer {
     ) -> Strip {
         // Rule 13: nothing on a full-screen Space.
         if snapshot.currentSpaceIsFullScreen { return .empty }
+        let loose = settings.showLooseWindows ? looseItems(snapshot: snapshot) : []
 
         // Current-Space items, de-duplicated by key (first wins).
         var seenCurrent = Set<ItemKey>()
@@ -75,7 +76,40 @@ public enum StripComposer {
             .prefix(settings.effectiveMaxRecent)
             .map { .appGroup($0) }
 
-        return Strip(pinned: pinned, recent: recent, pinnedGroupStarts: pinnedGroupStarts)
+        var strip = Strip(
+            pinned: pinned, recent: recent, pinnedGroupStarts: pinnedGroupStarts, loose: loose)
+        for index in strip.pinned.indices { strip.pinned[index] = counted(strip.pinned[index], snapshot) }
+        for index in strip.recent.indices { strip.recent[index] = counted(strip.recent[index], snapshot) }
+        return strip
+    }
+
+    /// Rule 6a: fills `multiWindowCount`. A single-app item with the multi-window look stands
+    /// for every window of its app on every Space; a multi-app item for its stages.
+    private static func counted(_ item: StripItem, _ snapshot: SystemSnapshot) -> StripItem {
+        guard var group = item.appGroup, group.hasMultiWindowLook else { return item }
+        if group.appIDs.count == 1, let app = group.appIDs.first {
+            group.multiWindowCount = max(2, snapshot.windows(of: app).count)
+        } else {
+            group.multiWindowCount = max(2, group.stages.count)
+        }
+        return .appGroup(group)
+    }
+
+    /// Rule 17: loose windows grouped per app, the app with the front window first.
+    public static func looseItems(snapshot: SystemSnapshot) -> [LooseWindowItem] {
+        var result: [LooseWindowItem] = []
+        var seen = Set<WindowID>()
+        for window in snapshot.looseWindows
+        where !window.appID.isEmpty && !window.isMinimized && seen.insert(window.id).inserted {
+            if let index = result.firstIndex(where: { $0.appID == window.appID }) {
+                result[index].windowIDs.append(window.id)
+            } else {
+                result.append(
+                    LooseWindowItem(
+                        appID: window.appID, appName: window.appName, windowIDs: [window.id]))
+            }
+        }
+        return result
     }
 
     /// The window that decides which Space an other-Space item belongs to (its badge and its

@@ -48,8 +48,22 @@ struct InventoryFilterTests {
     @Test func realWindow() {
         #expect(WindowFilter.isRealWindow(row(1)))
         #expect(!WindowFilter.isRealWindow(row(1, level: 3)))
+        // Telephone's incoming-call window (observed values): no real window, a floating panel.
+        let call = row(1, level: 3, tags: 0x1_004c_2002, attrs: 0x3)
+        #expect(!WindowFilter.isRealWindow(call) && WindowFilter.isFloatingPanel(call))
+        // Chrome's unused Picture in Picture panel is not shown.
+        #expect(!WindowFilter.isFloatingPanel(row(1, level: 3, tags: 0x1_0008_0c01, attrs: 0x1)))
+        #expect(!WindowFilter.isFloatingPanel(row(1, level: 0, attrs: 0x3)))
+        // Webex's ringing banner sits at the status level.
+        #expect(WindowFilter.isFloatingPanel(row(1, level: 25, tags: 0x2001_004c_2802, attrs: 0x2)))
+        #expect(!WindowFilter.isFloatingPanel(row(1, level: 26, attrs: 0x3)))
+        #expect(!WindowFilter.isFloatingPanel(row(1, level: 3, parent: 4, attrs: 0x3)))
         #expect(!WindowFilter.isRealWindow(row(1, parent: 4)))
-        #expect(WindowFilter.isRealWindow(row(1, tags: 0x0400_0000_0000_0000 | 0x2 | 0x8000_0000, attrs: 0)))
+        #expect(WindowFilter.isRealWindow(row(1, tags: 0x0400_0000_0000_0000 | 0x1, attrs: 0)))
+        // Webex's call window while another desktop is shown: level 0, but no ordinary window.
+        let away = row(1, level: 0, tags: 0x1_804c_2002, attrs: 0x2)
+        #expect(!WindowFilter.isRealWindow(away) && WindowFilter.isPanelAtNormalLevel(away))
+        #expect(!WindowFilter.isPanelAtNormalLevel(row(1)))
         #expect(!WindowFilter.isRealWindow(row(1, tags: 0)))
     }
     @Test func minimized() {

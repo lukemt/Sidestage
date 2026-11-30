@@ -35,6 +35,12 @@ enum StripLayout {
         max(CGFloat(iconGap) - highlightMargin, 0)
     }
 
+    /// Edge length of a loose-window tile.
+    static func looseTileSide(iconSize: Double) -> CGFloat { (CGFloat(iconSize) * 0.8).rounded() }
+    /// Smallest distance between the strip and the loose items, and between two of them
+    /// (their glow needs it). Otherwise the section gap and the icon gap apply.
+    static let looseMinGap: CGFloat = 4
+
     /// Exact panel width for an icon size.
     static func panelWidth(iconSize: Double) -> CGFloat {
         CGFloat(iconSize) + horizontalChrome
@@ -65,6 +71,17 @@ struct StripItemViewModel: Identifiable, Equatable {
     var elsewhereBadge: String? = nil
     /// First pinned item of another Space's group: a section gap is drawn above it.
     var startsGroup: Bool = false
+    /// Layers of the multi-window pile: 2 for exactly two windows, else 3.
+    var pileLayers: Int = 3
+}
+
+/// A loose window item (rule 17): a ghost tile outside the strip proper.
+struct LooseItemViewModel: Identifiable, Equatable {
+    /// `LooseWindowItem.id` ("loose:" + app id).
+    let id: String
+    let icon: NSImage
+    let appName: String
+    let windowCount: Int
 }
 
 /// User intents raised by the strip views. Implemented by the app model.
@@ -76,6 +93,8 @@ protocol StripActionHandler: AnyObject {
     func togglePin(itemID: String)
     func moveUp(itemID: String)
     func moveDown(itemID: String)
+    /// Click on a loose window item (rule 17).
+    func clickLoose(itemID: String)
     /// Click on the Accessibility warning item.
     func openAccessibilitySettings()
     func openSettings()
@@ -101,6 +120,9 @@ final class StripViewState {
     var otherSpaceOpacity: Double = SidestageSettings.defaultOtherSpaceOpacity
     /// Draw the desktop-number badge on items from other Spaces.
     var showsSpaceNumbers: Bool = true
+    /// Loose window items, drawn above or below the strip without moving it.
+    var loose: [LooseItemViewModel] = []
+    var looseAtTop: Bool = false
     /// Show the small Accessibility warning item at the top of the strip.
     var showsPermissionWarning: Bool = false
 
@@ -108,6 +130,8 @@ final class StripViewState {
 
     init() {}
 
-    /// Nothing to draw (the panel is hidden in this state).
-    var isEmpty: Bool { pinned.isEmpty && recent.isEmpty && !showsPermissionWarning }
+    /// The strip proper has nothing to draw (no pill then).
+    var stripIsEmpty: Bool { pinned.isEmpty && recent.isEmpty && !showsPermissionWarning }
+    /// Nothing to draw at all.
+    var isEmpty: Bool { stripIsEmpty && loose.isEmpty }
 }

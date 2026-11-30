@@ -29,6 +29,12 @@ struct SettingsView: View {
                 .disabled(!store.settings.showOtherSpaces)
                 Toggle("Show desktop numbers", isOn: $store.settings.showSpaceNumbers)
                     .disabled(!store.settings.showOtherSpaces)
+                Toggle("Show windows without a stage", isOn: $store.settings.showLooseWindows)
+                Picker("Their place", selection: $store.settings.looseWindowsPosition) {
+                    Text("Above the strip").tag(LooseWindowsPosition.top)
+                    Text("Below the strip").tag(LooseWindowsPosition.bottom)
+                }
+                .disabled(!store.settings.showLooseWindows)
                 Picker("Multi-window click", selection: $store.settings.multiWindowClick) {
                     ForEach(MultiWindowClick.allCases, id: \.self) { click in
                         Text(click.settingsLabel).tag(click)

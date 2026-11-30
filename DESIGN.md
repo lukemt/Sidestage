@@ -10,12 +10,13 @@ Personal tool for macOS 26+, Apple Silicon. Private APIs allowed; no sandbox.
 | Topic | Decision | Evidence |
 |---|---|---|
 | Panel level | Borderless non-activating `NSPanel` at `CGWindowLevelForKey(.desktopIconWindow) + 1`, `[.canJoinAllSpaces, .stationary, .ignoresCycle]` | Stays visible, clicks arrive, no "reveal desktop", absent on full-screen Spaces. A normal-level panel overlapped full-screen apps. |
-| Window inventory | Per Space: `CGSCopyWindowsWithOptionsAndTags(cid, 0, [space], 0x2, …)`, then `SLSWindowQueryWindows`; keep `level == 0`, `parent == 0`, `(attrs & 0x2 or tags & 0x0400000000000000)` and `(tags & 0x1 or (tags & 0x2 and tags & 0x80000000))`; regular apps only; drop own pid | Includes overflow stages that `CGWindowList` on-screen misses. See `spikes/s3-inventory`. |
+| Window inventory | Per Space: `CGSCopyWindowsWithOptionsAndTags(cid, 0, [space], 0x2, …)`, then `SLSWindowQueryWindows`; keep `level == 0`, `parent == 0`, `(attrs & 0x2 or tags & 0x0400000000000000)` and `tags & 0x1` (windows with `tags & 0x2 and tags & 0x80000000` but without bit 0x1 are panels, see "Loose windows"); regular apps only; drop own pid | Includes overflow stages that `CGWindowList` on-screen misses. See `spikes/s3-inventory`. |
 | Stage membership | WindowManager AX tree: `AXApplication → AXGroup → AXList → AXButton`, attribute `AXWindowsIDs` = window ids of one parked stage | Works with the Stage Manager strip auto-hidden. Lists only the visible stages (4 here); overflow stages are missing. |
 | Active stage | Current-Space windows that are on-screen (`kCGWindowIsOnscreen`) and not in any AX stage | Parked visible stages are on-screen but in AX; overflow stages are off-screen. |
 | Activation | `NSRunningApplication.activate`, verify frontmost after ~250 ms, retry with `_SLPSSetFrontProcessWithOptions(psn, wid, 0x200)` + make-key event + `kAXRaiseAction` | Native Stage Manager animation with every path. Public call alone missed ~1 in 5 clicks in the log. |
 | App Exposé | `AXShowExpose` on the app's Dock item (`AXApplicationDockItem`) | Works for non-frontmost apps with the Dock hidden. Never shows full-screen windows — no setting changes that. |
 | Signing | Self-signed identity `Sidestage Local Signing`, fixed bundle id and install path | Accessibility grant survived rebuilds. |
+| Loose windows | Accessory apps: the normal inventory filter. Floating panels: `parent == 0`, level 1–25 (above 19 regular apps only), attribute `0x2` set, at least 100×60 | Seen on 26.7.1: Telephone's call window level 3, tags 0x1004c2002, 300×145; Webex's ringing banner level 25, tags 0x2001004c2802, 332×152; Webex's call window level 8, tags 0x1804c2002, 260×298. Each is listed on one desktop only. Chrome's unused Picture in Picture panel has level 3 but attribute 0x2 clear. Webex's call window is at level 8 only while its desktop is shown; from another desktop it reads level 0 with the same tags, and App Exposé does not list it. So a level-0 window without tag bit 0x1 (every ordinary window seen has it) is a loose window too, not a stage window. `WIN` log lines record every such window. |
 | Full-screen Spaces | `CGSCopyManagedDisplaySpaces` lists them as `type == 4` | Research probe; each also holds an untitled companion window to drop. |
 
 | Full-screen window id | The Space dictionary's `fs_wid` is the real window, `pid` its app | Spike S8: companion window has other tags; `fs_wid` matched the known window. |
@@ -53,6 +54,9 @@ windows never seen on the current Space (only if the cache proves too thin).
 6. **Multi-window look** applies to an item when it has more than one stage, or when it is a
    single-app item whose app also has windows on other Spaces (including full-screen Spaces).
    Several windows of one app inside one stage are not "multi".
+6a. The pile of the multi-window look has two layers when it stands for exactly two windows and
+   three layers otherwise. A single-app item stands for every window of its app on every Space,
+   a multi-app item for its stages.
 7. An item is **active** when it contains the active stage. No active stage, no highlight.
    Which app is frontmost does not matter (helper apps such as Raycast must not move the highlight).
 
@@ -83,6 +87,20 @@ windows never seen on the current Space (only if the cache proves too thin).
     has no remembered stages and shows per app.
 13. On a full-screen Space the strip shows nothing.
 
+### Loose windows
+17. Some windows get no stage from Stage Manager and are easy to lose: the real windows of apps
+    that are not regular apps (menu-bar apps and the like; Sidestage's own settings window is
+    one), and floating panels of any app (an incoming-call window of Telephone, for example),
+    on whichever desktop they sit. Setting `showLooseWindows` (default on): every app with such
+    a window gets one ghost item — a pale blue glowing outline with the app icon as light
+    inside, slowly drifting — above or below the strip (`looseWindowsPosition`, default
+    `bottom`), at the section gap from it. The items are an overlay: the strip keeps its place
+    and size. A click brings the app's front loose window forward (for Sidestage: opens
+    Settings). Raising a floating panel on another desktop does not switch desktop (log:
+    `space=5-not-9`), so the click first activates a normal window of that desktop — one of
+    the same app if there is one, else its front window — and raises the panel on arrival. Loose items cannot be pinned and never count toward
+    `maxRecent`.
+
 ### Click
 14. Item without the multi-window look: activate the front window of its stage. If it is already
     active, do nothing.
@@ -99,6 +117,7 @@ windows never seen on the current Space (only if the cache proves too thin).
 keeps the room its highlight needs and its neighbours move aside), `sectionSpacing`,
 `showSectionDivider`,
 `otherSpaceOpacity` (0.2–1, default 0.6), `showSpaceNumbers` (default on),
+`showLooseWindows`, `looseWindowsPosition` (`top` / `bottom`),
 `launchAtLogin`, pinned ranks.
 
 ## Architecture

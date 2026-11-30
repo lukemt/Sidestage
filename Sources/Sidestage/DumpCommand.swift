@@ -17,6 +17,7 @@ enum DumpCommand {
         var currentSpace: SpaceInfo?
         var settings: SidestageSettings
         var snapshot: SystemSnapshot
+        var looseWindows: [WindowInfo]
         var items: [AppGroupItem]
         var strip: StripReport
     }
@@ -39,6 +40,7 @@ enum DumpCommand {
             currentSpace: inventory.currentSpace(),
             settings: settings,
             snapshot: snapshot,
+            looseWindows: inventory.looseWindows(),
             items: output.items,
             strip: StripReport(
                 pinned: output.strip.pinned.compactMap(\.appGroup),

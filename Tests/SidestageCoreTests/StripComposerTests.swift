@@ -110,6 +110,8 @@ import Testing
             pinnedKeys: [],
             settings: .default
         )
+        // Unchanged except for the window count the multi-window look stands for (rule 6a).
+        active.multiWindowCount = 2
         #expect(strip.recent == [.appGroup(active)])
         #expect(strip.pinned.isEmpty)
     }
@@ -527,5 +529,56 @@ import Testing
         let after = compose(moved, items: [there], pinned: pins, settings: settings(showOtherSpaces: true))
         #expect(itemKeys(after.pinned) == itemKeys(strip.pinned))
         #expect(after.pinnedGroupStarts == strip.pinnedGroupStarts)
+    }
+
+    // MARK: - Rule 6a and rule 17
+
+    @Test func multiWindowCountIsTheAppsWindowCount() {
+        var two = item(["A"], windowID: 1)
+        two.hasMultiWindowLook = true
+        var three = item(["B"], windowID: 3)
+        three.hasMultiWindowLook = true
+        let single = item(["C"], windowID: 6)
+        let snapshot = SystemSnapshot(
+            currentSpaceID: Self.currentSpace,
+            windows: [
+                window(1, "A", space: Self.currentSpace), window(2, "A", space: Self.otherSpace),
+                window(3, "B", space: Self.currentSpace), window(4, "B", space: Self.currentSpace),
+                window(5, "B", space: Self.otherSpace), window(6, "C", space: Self.currentSpace),
+            ])
+        let strip = StripComposer.compose(
+            items: [two, three, single], snapshot: snapshot, recencyStamps: [:],
+            pinnedKeys: [ItemKey("A")], settings: SidestageSettings(showOtherSpaces: false))
+        let counts = Dictionary(
+            uniqueKeysWithValues: strip.allItems.compactMap(\.appGroup).map { ($0.key.rawValue, $0.multiWindowCount) })
+        #expect(counts == ["A": 2, "B": 3, "C": 0])
+    }
+
+    @Test func looseWindowsBecomeOneItemPerAppFrontFirst() {
+        var snapshot = SystemSnapshot(currentSpaceID: Self.currentSpace)
+        snapshot.looseWindows = [
+            window(10, "menu.one", space: Self.currentSpace, order: 0),
+            window(11, "menu.two", space: Self.currentSpace, order: 1),
+            window(12, "menu.one", space: Self.currentSpace, order: 2),
+            window(13, "menu.two", space: Self.currentSpace, order: 3, minimized: true),
+        ]
+        let on = StripComposer.compose(
+            items: [], snapshot: snapshot, recencyStamps: [:], pinnedKeys: [],
+            settings: SidestageSettings())
+        #expect(on.loose.map(\.appID) == ["menu.one", "menu.two"])
+        #expect(on.loose.map(\.windowIDs) == [[10, 12], [11]])
+        #expect(on.loose.map(\.id) == ["loose:menu.one", "loose:menu.two"])
+        #expect(on.pinned.isEmpty && on.recent.isEmpty && !on.isEmpty)
+
+        let off = StripComposer.compose(
+            items: [], snapshot: snapshot, recencyStamps: [:], pinnedKeys: [],
+            settings: SidestageSettings(showLooseWindows: false))
+        #expect(off.loose.isEmpty)
+
+        snapshot.currentSpaceIsFullScreen = true
+        let fullScreen = StripComposer.compose(
+            items: [], snapshot: snapshot, recencyStamps: [:], pinnedKeys: [],
+            settings: SidestageSettings())
+        #expect(fullScreen.loose.isEmpty)
     }
 }

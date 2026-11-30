@@ -171,6 +171,8 @@ public struct AppGroupItem: Sendable, Hashable, Codable, Identifiable {
     /// Rule 6: more than one stage, or a single-app item whose app also has windows on
     /// other Spaces (including full-screen Spaces).
     public var hasMultiWindowLook: Bool
+    /// Rule 6a: how many windows the multi-window look stands for (0 when it does not apply).
+    public var multiWindowCount: Int = 0
     /// For an item whose windows are all on other Spaces (`stages` empty): its windows there,
     /// most relevant first. Empty for current-Space items.
     public var elsewhereWindowIDs: [WindowID]
@@ -191,6 +193,24 @@ public struct AppGroupItem: Sendable, Hashable, Codable, Identifiable {
         self.stages = stages
         self.isActive = isActive
         self.hasMultiWindowLook = hasMultiWindowLook
+    }
+}
+
+/// Rule 17: the windows of one app that has no stage, as one ghost item beside the strip.
+///
+/// Invariant: `windowIDs` is non-empty, front to back.
+public struct LooseWindowItem: Sendable, Hashable, Codable, Identifiable {
+    public var appID: AppID
+    public var appName: String
+    public var windowIDs: [WindowID]
+
+    /// `"loose:" + appID`; never collides with a `StripItem.id`.
+    public var id: String { "loose:" + appID }
+
+    public init(appID: AppID, appName: String, windowIDs: [WindowID]) {
+        self.appID = appID
+        self.appName = appName
+        self.windowIDs = windowIDs
     }
 }
 
@@ -225,8 +245,15 @@ public struct Strip: Sendable, Hashable {
     public var recent: [StripItem]
     /// Rule 9: indices in `pinned` where the group of another Space begins. Ascending, never 0.
     public var pinnedGroupStarts: [Int]
+    /// Rule 17: one item per app with loose windows, the app with the front window first.
+    /// Drawn outside the strip proper; not part of `allItems`.
+    public var loose: [LooseWindowItem]
 
-    public init(pinned: [StripItem] = [], recent: [StripItem] = [], pinnedGroupStarts: [Int] = []) {
+    public init(
+        pinned: [StripItem] = [], recent: [StripItem] = [], pinnedGroupStarts: [Int] = [],
+        loose: [LooseWindowItem] = []
+    ) {
+        self.loose = loose
         self.pinned = pinned
         self.recent = recent
         self.pinnedGroupStarts = pinnedGroupStarts
@@ -241,7 +268,7 @@ public struct Strip: Sendable, Hashable {
 
     public static let empty = Strip()
 
-    public var isEmpty: Bool { pinned.isEmpty && recent.isEmpty }
+    public var isEmpty: Bool { pinned.isEmpty && recent.isEmpty && loose.isEmpty }
 
     /// Pinned items followed by recent items.
     public var allItems: [StripItem] { pinned + recent }
