@@ -119,10 +119,10 @@ final class StripViewState {
     /// Opacity of items whose windows are all on other Spaces.
     var otherSpaceOpacity: Double = SidestageSettings.defaultOtherSpaceOpacity
     /// Draw the desktop-number badge on items from other Spaces.
-    var showsSpaceNumbers: Bool = true
+    var showsSpaceNumbers: Bool = false
     /// Loose window items, drawn above or below the strip without moving it.
     var loose: [LooseItemViewModel] = []
-    var looseAtTop: Bool = false
+    var looseAtTop: Bool = true
     /// Show the small Accessibility warning item at the top of the strip.
     var showsPermissionWarning: Bool = false
 

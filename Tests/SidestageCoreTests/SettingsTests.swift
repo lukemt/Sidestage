@@ -11,6 +11,25 @@ import Testing
         #expect(try decode("{}") == SidestageSettings.default)
     }
 
+    /// What a first launch without a settings file shows.
+    @Test func defaultValues() throws {
+        let s = try decode("{}")
+        #expect(s.maxRecent == 3)
+        #expect(s.showOtherSpaces)
+        #expect(s.multiWindowClick == .automatic)
+        #expect(s.iconSize == 48)
+        #expect(s.background == .glass)
+        #expect(s.itemSpacing == 2)
+        #expect(s.sectionSpacing == 24)
+        #expect(!s.showSectionDivider)
+        #expect(s.otherSpaceOpacity == 0.75)
+        #expect(!s.showSpaceNumbers)
+        #expect(s.showLooseWindows)
+        #expect(s.looseWindowsPosition == .top)
+        #expect(!s.launchAtLogin)
+        #expect(s.pinnedRanks.isEmpty)
+    }
+
 
     @Test func malformedFieldFallsBack() throws {
         let s = try decode(#"{"maxRecent":"many","iconSize":64}"#)
@@ -96,9 +115,9 @@ import Testing
     }
 
     @Test func otherSpaceLookSettingsRoundTripAndClamp() throws {
-        #expect(SidestageSettings.default.otherSpaceOpacity == 0.6)
-        #expect(SidestageSettings.default.showSpaceNumbers)
-        var s = SidestageSettings(otherSpaceOpacity: 0.85, showSpaceNumbers: false)
+        #expect(SidestageSettings.default.otherSpaceOpacity == 0.75)
+        #expect(!SidestageSettings.default.showSpaceNumbers)
+        var s = SidestageSettings(otherSpaceOpacity: 0.85, showSpaceNumbers: true)
         let data = try JSONEncoder().encode(s)
         #expect(try JSONDecoder().decode(SidestageSettings.self, from: data) == s)
         s.otherSpaceOpacity = 5
@@ -106,13 +125,13 @@ import Testing
         s.otherSpaceOpacity = 0
         #expect(s.effectiveOtherSpaceOpacity == 0.2)
         s.otherSpaceOpacity = .infinity
-        #expect(s.effectiveOtherSpaceOpacity == 0.6)
+        #expect(s.effectiveOtherSpaceOpacity == 0.75)
         let bad = try decode(#"{"otherSpaceOpacity":"faint","showSpaceNumbers":"no"}"#)
-        #expect(bad.otherSpaceOpacity == 0.6 && bad.showSpaceNumbers)
+        #expect(bad.otherSpaceOpacity == 0.75 && !bad.showSpaceNumbers)
     }
 
     @Test func itemSpacingRoundTripAndClamp() throws {
-        #expect(SidestageSettings.default.itemSpacing == 10)
+        #expect(SidestageSettings.default.itemSpacing == 2)
         var s = SidestageSettings(itemSpacing: 9)
         let data = try JSONEncoder().encode(s)
         #expect(try JSONDecoder().decode(SidestageSettings.self, from: data) == s)
@@ -120,16 +139,16 @@ import Testing
         #expect(s.effectiveItemSpacing == 24)
         s.itemSpacing = -1
         #expect(s.effectiveItemSpacing == 0)
-        #expect(try decode(#"{"itemSpacing":"x"}"#).itemSpacing == 10)
+        #expect(try decode(#"{"itemSpacing":"x"}"#).itemSpacing == 2)
     }
 
     @Test func looseWindowSettingsRoundTripAndDefault() throws {
         #expect(SidestageSettings.default.showLooseWindows)
-        #expect(SidestageSettings.default.looseWindowsPosition == .bottom)
-        let s = SidestageSettings(showLooseWindows: false, looseWindowsPosition: .top)
+        #expect(SidestageSettings.default.looseWindowsPosition == .top)
+        let s = SidestageSettings(showLooseWindows: false, looseWindowsPosition: .bottom)
         let data = try JSONEncoder().encode(s)
         #expect(try JSONDecoder().decode(SidestageSettings.self, from: data) == s)
         let bad = try decode(#"{"looseWindowsPosition":"left","showLooseWindows":false}"#)
-        #expect(bad.looseWindowsPosition == .bottom && !bad.showLooseWindows)
+        #expect(bad.looseWindowsPosition == .top && !bad.showLooseWindows)
     }
 }

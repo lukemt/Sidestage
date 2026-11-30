@@ -186,12 +186,12 @@ import Testing
 
     // MARK: - Recent section cap (rule 10)
 
-    @Test func recentIsCappedAtDefaultFiveWithSevenItems() {
+    @Test func recentIsCappedAtDefaultThreeWithSevenItems() {
         let items = (1...7).map { item(["app\($0).app"]) }
         let stamps = Dictionary(uniqueKeysWithValues: (1...7).map { (key("app\($0).app"), UInt64($0)) })
         let result = composeKeys(items: items, stamps: stamps)
-        #expect(SidestageSettings.defaultMaxRecent == 5)
-        #expect(result.recent == ["app7.app", "app6.app", "app5.app", "app4.app", "app3.app"])
+        #expect(SidestageSettings.defaultMaxRecent == 3)
+        #expect(result.recent == ["app7.app", "app6.app", "app5.app"])
     }
 
     @Test func capOfZeroLeavesRecentEmptyAndPinnedShown() {

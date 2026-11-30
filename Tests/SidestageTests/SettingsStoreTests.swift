@@ -58,10 +58,10 @@ struct SettingsStoreTests {
         #expect(store.settings == SidestageSettings.default)
         #expect(try Data(contentsOf: url) == garbage)
 
-        store.settings.maxRecent = 3
+        store.settings.maxRecent = 7
         let rewritten = try Data(contentsOf: url)
         #expect(rewritten != garbage)
-        #expect(SettingsStore(fileURL: url, log: testLog(url)).settings.maxRecent == 3)
+        #expect(SettingsStore(fileURL: url, log: testLog(url)).settings.maxRecent == 7)
     }
 
     @Test func readOnlyStoreNeverWrites() {

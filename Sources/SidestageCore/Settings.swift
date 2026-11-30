@@ -66,13 +66,13 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
     /// Pinned item ranks; wrap in `RankStore(ranks:)` to read or edit the pinned order.
     public var pinnedRanks: [PinnedRank]
 
-    public static let defaultMaxRecent = 5
+    public static let defaultMaxRecent = 3
     public static let defaultIconSize: Double = 48
-    public static let defaultItemSpacing: Double = 10
+    public static let defaultItemSpacing: Double = 2
     public static let itemSpacingRange: ClosedRange<Double> = 0...24
-    public static let defaultSectionSpacing: Double = 12
+    public static let defaultSectionSpacing: Double = 24
     public static let sectionSpacingRange: ClosedRange<Double> = 0...32
-    public static let defaultOtherSpaceOpacity: Double = 0.6
+    public static let defaultOtherSpaceOpacity: Double = 0.75
     public static let otherSpaceOpacityRange: ClosedRange<Double> = 0.2...1
 
     public init(
@@ -85,9 +85,9 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         sectionSpacing: Double = SidestageSettings.defaultSectionSpacing,
         showSectionDivider: Bool = false,
         otherSpaceOpacity: Double = SidestageSettings.defaultOtherSpaceOpacity,
-        showSpaceNumbers: Bool = true,
+        showSpaceNumbers: Bool = false,
         showLooseWindows: Bool = true,
-        looseWindowsPosition: LooseWindowsPosition = .bottom,
+        looseWindowsPosition: LooseWindowsPosition = .top,
         launchAtLogin: Bool = false,
         pinnedRanks: [PinnedRank] = []
     ) {

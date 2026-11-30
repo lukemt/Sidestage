@@ -70,10 +70,10 @@ windows never seen on the current Space (only if the cache proves too thin).
    current, so the groups do not move on a Space switch; other Spaces appear only with rule 12. Inside a group the user's fixed order applies, and
    "move up / down" stays inside the group. An other-Space item belongs to the Space of its
    front window, the one that also gives it its badge.
-10. **Recent part**: all other items in recency order, capped at `maxRecent` (default 5). One
+10. **Recent part**: all other items in recency order, capped at `maxRecent` (default 3). One
     list, not grouped by Space.
 10a. **Section gap**: the pinned groups and the recent part are separated by a gap of
-    `sectionSpacing` points (default 12, 0–32), with a thin line in it when `showSectionDivider`
+    `sectionSpacing` points (default 24, 0–32), with a thin line in it when `showSectionDivider`
     is on (default off).
 11. Pinned order is stored as a fractional rank per item key; inserting between two neighbours
     takes the midpoint, with renumbering when precision runs out.
@@ -94,7 +94,7 @@ windows never seen on the current Space (only if the cache proves too thin).
     on whichever desktop they sit. Setting `showLooseWindows` (default on): every app with such
     a window gets one ghost item — a pale blue glowing outline with the app icon as light
     inside, slowly drifting — above or below the strip (`looseWindowsPosition`, default
-    `bottom`), at the section gap from it. The items are an overlay: the strip keeps its place
+    `top`), at the section gap from it. The items are an overlay: the strip keeps its place
     and size. A click brings the app's front loose window forward (for Sidestage: opens
     Settings). Raising a floating panel on another desktop does not switch desktop (log:
     `space=5-not-9`), so the click first activates a normal window of that desktop — one of
@@ -113,10 +113,10 @@ windows never seen on the current Space (only if the cache proves too thin).
 
 ### Settings
 `maxRecent`, `showOtherSpaces`, `multiWindowClick`, `iconSize`,
-`background` (`glass` / `plain` / `none`), `itemSpacing` (distance between icon squares, 0–24, default 10; below 8 the active item
+`background` (`glass` / `plain` / `none`), `itemSpacing` (distance between icon squares, 0–24, default 2; below 8 the active item
 keeps the room its highlight needs and its neighbours move aside), `sectionSpacing`,
 `showSectionDivider`,
-`otherSpaceOpacity` (0.2–1, default 0.6), `showSpaceNumbers` (default on),
+`otherSpaceOpacity` (0.2–1, default 0.75), `showSpaceNumbers` (default off),
 `showLooseWindows`, `looseWindowsPosition` (`top` / `bottom`),
 `launchAtLogin`, pinned ranks.
 
