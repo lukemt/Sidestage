@@ -60,9 +60,17 @@ windows never seen on the current Space (only if the cache proves too thin).
 8. Recency: each time the active stage changes, its item gets the next value of a counter.
    Items are ordered by that stamp, newest first. Items never stamped come after, ordered by the
    system's front-to-back app order (best-ranked app in the item).
-9. **Pinned part** (top): items whose key is pinned, in the user's fixed order. Shown only while
-   the item exists on the current Space. Not counted toward the cap.
-10. **Recent part**: all other items in recency order, capped at `maxRecent` (default 5).
+9. **Pinned part** (top): items whose key is pinned. Not counted toward the cap. It is drawn as
+   one group per Space, in the Mission Control order of the Spaces (left to right = top to
+   bottom, full-screen Spaces at their own place). The order never depends on which Space is
+   current, so the groups do not move on a Space switch; other Spaces appear only with rule 12. Inside a group the user's fixed order applies, and
+   "move up / down" stays inside the group. An other-Space item belongs to the Space of its
+   front window, the one that also gives it its badge.
+10. **Recent part**: all other items in recency order, capped at `maxRecent` (default 5). One
+    list, not grouped by Space.
+10a. **Section gap**: the pinned groups and the recent part are separated by a gap of
+    `sectionSpacing` points (default 12, 0–32), with a thin line in it when `showSectionDivider`
+    is on (default off).
 11. Pinned order is stored as a fractional rank per item key; inserting between two neighbours
     takes the midpoint, with renumbering when precision runs out.
 12. Other Spaces, setting `showOtherSpaces` (default on). Off: only the current Space. On: apps
@@ -87,7 +95,11 @@ windows never seen on the current Space (only if the cache proves too thin).
 
 ### Settings
 `maxRecent`, `showOtherSpaces`, `multiWindowClick`, `iconSize`,
-`background` (`glass` / `plain` / `none`), `launchAtLogin`, pinned ranks.
+`background` (`glass` / `plain` / `none`), `itemSpacing` (distance between icon squares, 0–24, default 10; below 8 the active item
+keeps the room its highlight needs and its neighbours move aside), `sectionSpacing`,
+`showSectionDivider`,
+`otherSpaceOpacity` (0.2–1, default 0.6), `showSpaceNumbers` (default on),
+`launchAtLogin`, pinned ranks.
 
 ## Architecture
 

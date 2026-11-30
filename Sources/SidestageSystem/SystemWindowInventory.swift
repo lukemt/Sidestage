@@ -26,6 +26,8 @@ public final class SystemWindowInventory: WindowInventoryProvider {
 
     public func currentSpace() -> SpaceInfo? { currentSpace(in: spaces()) }
 
+    public func spaceOrder() -> [SpaceID] { spaces().map(\.id) }
+
     private func currentSpace(in descriptors: [SpaceDescriptor]) -> SpaceInfo? {
         guard let id = PrivateAPI.activeSpaceID() ?? descriptors.first(where: { $0.isCurrentOnDisplay })?.id
         else { return nil }

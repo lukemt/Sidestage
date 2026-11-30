@@ -77,4 +77,49 @@ import Testing
         let old = try decode(#"{"pinnedFilter":"allSpaces","pileMaxIcons":2,"maxRecent":7}"#)
         #expect(old.maxRecent == 7 && old.showOtherSpaces)
     }
+
+    @Test func sectionGapSettingsRoundTripAndClamp() throws {
+        #expect(SidestageSettings.default.sectionSpacing == SidestageSettings.defaultSectionSpacing)
+        #expect(SidestageSettings.default.showSectionDivider == false)
+        var s = SidestageSettings(sectionSpacing: 20, showSectionDivider: true)
+        let data = try JSONEncoder().encode(s)
+        #expect(try JSONDecoder().decode(SidestageSettings.self, from: data) == s)
+        s.sectionSpacing = 500
+        #expect(s.effectiveSectionSpacing == 32)
+        s.sectionSpacing = -3
+        #expect(s.effectiveSectionSpacing == 0)
+        s.sectionSpacing = .nan
+        #expect(s.effectiveSectionSpacing == SidestageSettings.defaultSectionSpacing)
+        let bad = try decode(#"{"sectionSpacing":"wide","showSectionDivider":3}"#)
+        #expect(bad.sectionSpacing == SidestageSettings.defaultSectionSpacing)
+        #expect(bad.showSectionDivider == false)
+    }
+
+    @Test func otherSpaceLookSettingsRoundTripAndClamp() throws {
+        #expect(SidestageSettings.default.otherSpaceOpacity == 0.6)
+        #expect(SidestageSettings.default.showSpaceNumbers)
+        var s = SidestageSettings(otherSpaceOpacity: 0.85, showSpaceNumbers: false)
+        let data = try JSONEncoder().encode(s)
+        #expect(try JSONDecoder().decode(SidestageSettings.self, from: data) == s)
+        s.otherSpaceOpacity = 5
+        #expect(s.effectiveOtherSpaceOpacity == 1)
+        s.otherSpaceOpacity = 0
+        #expect(s.effectiveOtherSpaceOpacity == 0.2)
+        s.otherSpaceOpacity = .infinity
+        #expect(s.effectiveOtherSpaceOpacity == 0.6)
+        let bad = try decode(#"{"otherSpaceOpacity":"faint","showSpaceNumbers":"no"}"#)
+        #expect(bad.otherSpaceOpacity == 0.6 && bad.showSpaceNumbers)
+    }
+
+    @Test func itemSpacingRoundTripAndClamp() throws {
+        #expect(SidestageSettings.default.itemSpacing == 10)
+        var s = SidestageSettings(itemSpacing: 9)
+        let data = try JSONEncoder().encode(s)
+        #expect(try JSONDecoder().decode(SidestageSettings.self, from: data) == s)
+        s.itemSpacing = 99
+        #expect(s.effectiveItemSpacing == 24)
+        s.itemSpacing = -1
+        #expect(s.effectiveItemSpacing == 0)
+        #expect(try decode(#"{"itemSpacing":"x"}"#).itemSpacing == 10)
+    }
 }

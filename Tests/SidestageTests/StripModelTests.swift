@@ -11,6 +11,8 @@ import Testing
     var windows: [WindowInfo] = []
     func currentSpace() -> SpaceInfo? { space }
     func allWindows() -> [WindowInfo] { windows }
+    var order: [SpaceID] = []
+    func spaceOrder() -> [SpaceID] { order }
 }
 
 @MainActor private final class FakeStageReader: StageReader {
@@ -323,4 +325,55 @@ struct StripModelTests {
         #expect(snap.axStages.isEmpty)
     }
 
+    @Test func pinnedItemsAreGroupedBySpaceAndMoveWithinTheirGroup() {
+        let rig = Rig()
+        rig.inventory.windows = [
+            rig.win(1, "A", order: 0, space: 1), rig.win(2, "B", order: 1, space: 1),
+            rig.win(3, "C", order: 0, space: 2), rig.win(4, "D", order: 1, space: 2),
+        ]
+        rig.inventory.space = SpaceInfo(id: 1, kind: .user)
+        rig.reader.active = [1]
+        rig.reader.parked = [[2]]
+        rig.model.refresh()
+        for id in ["app:C", "app:A", "app:D", "app:B"] {
+            rig.model.togglePin(itemID: id)
+            rig.model.refresh(force: true)
+        }
+        #expect(rig.settings.pinnedKeys.map(\.rawValue) == ["C", "A", "D", "B"])
+        let pinned = rig.model.state.pinned
+        #expect(pinned.map(\.key.rawValue) == ["A", "B", "C", "D"])
+        #expect(pinned.map(\.startsGroup) == [false, false, true, false])
+        #expect(pinned.map(\.canMoveUp) == [false, true, false, true])
+        #expect(pinned.map(\.canMoveDown) == [true, false, true, false])
+
+        // Across a group border nothing moves.
+        rig.model.moveUp(itemID: "app:C")
+        rig.model.moveDown(itemID: "app:B")
+        #expect(rig.settings.pinnedKeys.map(\.rawValue) == ["C", "A", "D", "B"])
+
+        rig.model.moveUp(itemID: "app:D")
+        rig.model.refresh(force: true)
+        #expect(rig.model.state.pinned.map(\.key.rawValue) == ["A", "B", "D", "C"])
+        rig.model.moveDown(itemID: "app:A")
+        rig.model.refresh(force: true)
+        #expect(rig.model.state.pinned.map(\.key.rawValue) == ["B", "A", "D", "C"])
+        #expect(rig.model.state.pinned.map(\.startsGroup) == [false, false, true, false])
+        rig.model.stop()
+    }
+
+    @Test func sectionGapSettingsReachTheViewState() {
+        let rig = Rig()
+        rig.model.start()
+        rig.settings.settings.sectionSpacing = 20
+        rig.settings.settings.showSectionDivider = true
+        #expect(rig.model.state.sectionSpacing == 20)
+        #expect(rig.model.state.showsSectionDivider)
+        rig.settings.settings.sectionSpacing = 400
+        #expect(rig.model.state.sectionSpacing == 32)
+        rig.settings.settings.otherSpaceOpacity = 0.9
+        rig.settings.settings.showSpaceNumbers = false
+        #expect(rig.model.state.otherSpaceOpacity == 0.9)
+        #expect(!rig.model.state.showsSpaceNumbers)
+        rig.model.stop()
+    }
 }

@@ -19,6 +19,7 @@ final class StripPanelController {
     private let state: StripViewState
     private var relayoutScheduled = false
     private var screenObserver: NSObjectProtocol?
+    private var spaceObserver: NSObjectProtocol?
 
     init(state: StripViewState) {
         self.state = state
@@ -31,6 +32,8 @@ final class StripPanelController {
         panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
         panel.hidesOnDeactivate = false
+        // The strip stays even if the application is hidden (Cmd-H in the settings window).
+        panel.canHide = false
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
@@ -45,10 +48,23 @@ final class StripPanelController {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.relayout() }
         }
+        // Belt and braces: after every Space switch make sure the panel is really on the Space
+        // we arrived on, once at once and once after the transition animation.
+        spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.ensureOnScreen(reason: "space")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                    MainActor.assumeIsolated { self?.ensureOnScreen(reason: "space+0.8") }
+                }
+            }
+        }
     }
 
     deinit {
         if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
+        if let spaceObserver { NSWorkspace.shared.notificationCenter.removeObserver(spaceObserver) }
     }
 
     func contentDidChange() {
@@ -67,15 +83,32 @@ final class StripPanelController {
     /// strip is centred inside it and SwiftUI animates every change. Resizing the window per
     /// change made the icons jump, because the window moved at once while the content animated.
     /// The empty parts are fully transparent, so clicks there fall through to the desktop.
+    ///
+    /// The panel is never ordered out. Hiding it while the strip was empty (an empty Space, a
+    /// full-screen Space) and ordering it back in during the next Space transition could leave
+    /// it missing on the Space arrived on. An empty strip draws nothing, so staying ordered in
+    /// costs nothing.
     func relayout() {
-        if state.isEmpty {
-            panel.orderOut(nil)
-            return
-        }
         guard let target = targetFrame() else { return }
         if panel.frame != target { panel.setFrame(target, display: true) }
-        if !panel.isVisible { panel.orderFrontRegardless() }
+        ensureOnScreen(reason: "layout")
     }
+
+    /// Orders the panel in when it is not visible or not on the active Space, and logs that it
+    /// had to (so a recurrence shows up in the log).
+    func ensureOnScreen(reason: String) {
+        guard hasShownOnce || !state.isEmpty else { return }
+        let visible = panel.isVisible
+        let onSpace = panel.isOnActiveSpace
+        if visible && onSpace { return }
+        if hasShownOnce {
+            Log.shared.write("PANEL restored reason=\(reason) visible=\(visible) onActiveSpace=\(onSpace)")
+        }
+        hasShownOnce = true
+        panel.orderFrontRegardless()
+    }
+
+    private var hasShownOnce = false
 
     private func targetFrame() -> CGRect? {
         guard let screen = NSScreen.screens.first ?? NSScreen.main else { return nil }

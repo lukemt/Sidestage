@@ -80,4 +80,53 @@ struct StripViewLayout {
         #expect(size.width == CGFloat(48) + 16)
         #expect(size.height > 0)
     }
+
+    @Test func sectionGapFollowsTheSetting() {
+        let a = item("a"), b = item("b")
+        let together = measure(state(recent: [a, b])).height
+        func separated(_ gap: Double, line: Bool = false) -> CGFloat {
+            let s = state(pinned: [a], recent: [b])
+            s.sectionSpacing = gap
+            s.showsSectionDivider = line
+            return measure(s).height
+        }
+        #expect(separated(0) == together)
+        #expect(separated(12) == together + 12)
+        #expect(separated(32) == together + 32)
+        // The line sits inside the gap and takes no room of its own.
+        #expect(separated(12, line: true) == together + 12)
+    }
+
+    @Test func pinnedGroupStartAddsOneGap() {
+        let a = item("a", pinned: true)
+        var b = item("b", pinned: true)
+        let flat = measure(state(pinned: [a, b])).height
+        b.startsGroup = true
+        let grouped = state(pinned: [a, b])
+        grouped.sectionSpacing = 10
+        #expect(measure(grouped).height == flat + 10)
+    }
+
+    @Test func iconGapFollowsTheSetting() {
+        let items = [item("a"), item("b"), item("c")]
+        let base = state(recent: items)
+        base.itemSpacing = 0
+        let tight = measure(base).height
+        let wide = state(recent: items)
+        wide.itemSpacing = 10
+        // Three cells grow by 8 each, plus two spacings of 2.
+        #expect(measure(wide).height == tight + 28)
+        let mid = state(recent: items)
+        mid.itemSpacing = 4
+        #expect(measure(mid).height == tight + 12)
+
+        // With touching icons the active item still has room for its highlight.
+        let active = state(recent: [item("a"), item("b", active: true), item("c")])
+        active.itemSpacing = 0
+        #expect(measure(active).height == tight + 8)
+        // At the default gap the active item changes nothing.
+        let activeWide = state(recent: [item("a"), item("b", active: true), item("c")])
+        activeWide.itemSpacing = 10
+        #expect(measure(activeWide).height == measure(wide).height)
+    }
 }

@@ -43,12 +43,28 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
     /// Icon edge length in points.
     public var iconSize: Double
     public var background: StripBackground
+    /// Distance in points between the icon squares of neighbouring items (0 = touching).
+    public var itemSpacing: Double
+    /// Height in points of the gap between sections (pinned Space groups, pinned / recent).
+    public var sectionSpacing: Double
+    /// Draw a thin line inside each section gap.
+    public var showSectionDivider: Bool
+    /// Opacity of items whose windows are all on other Spaces (1 = like every other item).
+    public var otherSpaceOpacity: Double
+    /// Show the desktop-number badge on items from other Spaces.
+    public var showSpaceNumbers: Bool
     public var launchAtLogin: Bool
     /// Pinned item ranks; wrap in `RankStore(ranks:)` to read or edit the pinned order.
     public var pinnedRanks: [PinnedRank]
 
     public static let defaultMaxRecent = 5
     public static let defaultIconSize: Double = 48
+    public static let defaultItemSpacing: Double = 10
+    public static let itemSpacingRange: ClosedRange<Double> = 0...24
+    public static let defaultSectionSpacing: Double = 12
+    public static let sectionSpacingRange: ClosedRange<Double> = 0...32
+    public static let defaultOtherSpaceOpacity: Double = 0.6
+    public static let otherSpaceOpacityRange: ClosedRange<Double> = 0.2...1
 
     public init(
         maxRecent: Int = SidestageSettings.defaultMaxRecent,
@@ -56,6 +72,11 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         multiWindowClick: MultiWindowClick = .automatic,
         iconSize: Double = SidestageSettings.defaultIconSize,
         background: StripBackground = .glass,
+        itemSpacing: Double = SidestageSettings.defaultItemSpacing,
+        sectionSpacing: Double = SidestageSettings.defaultSectionSpacing,
+        showSectionDivider: Bool = false,
+        otherSpaceOpacity: Double = SidestageSettings.defaultOtherSpaceOpacity,
+        showSpaceNumbers: Bool = true,
         launchAtLogin: Bool = false,
         pinnedRanks: [PinnedRank] = []
     ) {
@@ -64,6 +85,11 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         self.multiWindowClick = multiWindowClick
         self.iconSize = iconSize
         self.background = background
+        self.itemSpacing = itemSpacing
+        self.sectionSpacing = sectionSpacing
+        self.showSectionDivider = showSectionDivider
+        self.otherSpaceOpacity = otherSpaceOpacity
+        self.showSpaceNumbers = showSpaceNumbers
         self.launchAtLogin = launchAtLogin
         self.pinnedRanks = pinnedRanks
     }
@@ -73,8 +99,30 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
     /// `maxRecent` clamped to `>= 0`.
     public var effectiveMaxRecent: Int { max(0, maxRecent) }
 
+    /// `itemSpacing` clamped to `itemSpacingRange`; a non-finite value takes the default.
+    public var effectiveItemSpacing: Double {
+        guard itemSpacing.isFinite else { return SidestageSettings.defaultItemSpacing }
+        let range = SidestageSettings.itemSpacingRange
+        return min(max(itemSpacing, range.lowerBound), range.upperBound)
+    }
+
+    /// `sectionSpacing` clamped to `sectionSpacingRange`; a non-finite value takes the default.
+    public var effectiveSectionSpacing: Double {
+        guard sectionSpacing.isFinite else { return SidestageSettings.defaultSectionSpacing }
+        let range = SidestageSettings.sectionSpacingRange
+        return min(max(sectionSpacing, range.lowerBound), range.upperBound)
+    }
+
+    /// `otherSpaceOpacity` clamped to `otherSpaceOpacityRange`; a non-finite value takes the default.
+    public var effectiveOtherSpaceOpacity: Double {
+        guard otherSpaceOpacity.isFinite else { return SidestageSettings.defaultOtherSpaceOpacity }
+        let range = SidestageSettings.otherSpaceOpacityRange
+        return min(max(otherSpaceOpacity, range.lowerBound), range.upperBound)
+    }
+
     private enum CodingKeys: String, CodingKey {
         case maxRecent, showOtherSpaces, multiWindowClick, iconSize, background,
+            itemSpacing, sectionSpacing, showSectionDivider, otherSpaceOpacity, showSpaceNumbers,
             launchAtLogin, pinnedRanks
     }
 
@@ -90,6 +138,17 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         iconSize = (try? c.decodeIfPresent(Double.self, forKey: .iconSize)) ?? d.iconSize
         background =
             (try? c.decodeIfPresent(StripBackground.self, forKey: .background)) ?? d.background
+        itemSpacing = (try? c.decodeIfPresent(Double.self, forKey: .itemSpacing)) ?? d.itemSpacing
+        sectionSpacing =
+            (try? c.decodeIfPresent(Double.self, forKey: .sectionSpacing)) ?? d.sectionSpacing
+        showSectionDivider =
+            (try? c.decodeIfPresent(Bool.self, forKey: .showSectionDivider))
+            ?? d.showSectionDivider
+        otherSpaceOpacity =
+            (try? c.decodeIfPresent(Double.self, forKey: .otherSpaceOpacity))
+            ?? d.otherSpaceOpacity
+        showSpaceNumbers =
+            (try? c.decodeIfPresent(Bool.self, forKey: .showSpaceNumbers)) ?? d.showSpaceNumbers
         launchAtLogin =
             (try? c.decodeIfPresent(Bool.self, forKey: .launchAtLogin)) ?? d.launchAtLogin
         let lossy = (try? c.decodeIfPresent([LossyPinnedRank].self, forKey: .pinnedRanks)) ?? []
@@ -110,6 +169,11 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         try c.encode(multiWindowClick, forKey: .multiWindowClick)
         try c.encode(iconSize, forKey: .iconSize)
         try c.encode(background, forKey: .background)
+        try c.encode(itemSpacing, forKey: .itemSpacing)
+        try c.encode(sectionSpacing, forKey: .sectionSpacing)
+        try c.encode(showSectionDivider, forKey: .showSectionDivider)
+        try c.encode(otherSpaceOpacity, forKey: .otherSpaceOpacity)
+        try c.encode(showSpaceNumbers, forKey: .showSpaceNumbers)
         try c.encode(launchAtLogin, forKey: .launchAtLogin)
         try c.encode(pinnedRanks, forKey: .pinnedRanks)
     }

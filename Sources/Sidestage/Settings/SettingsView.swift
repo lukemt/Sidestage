@@ -17,6 +17,18 @@ struct SettingsView: View {
                     in: 0...20
                 )
                 Toggle("Show apps from other Spaces", isOn: $store.settings.showOtherSpaces)
+                LabeledContent(
+                    "Other-Space opacity: \(Int((store.settings.effectiveOtherSpaceOpacity * 100).rounded())) %"
+                ) {
+                    Slider(
+                        value: $store.settings.otherSpaceOpacity,
+                        in: SidestageSettings.otherSpaceOpacityRange, step: 0.05
+                    )
+                    .frame(width: 200)
+                }
+                .disabled(!store.settings.showOtherSpaces)
+                Toggle("Show desktop numbers", isOn: $store.settings.showSpaceNumbers)
+                    .disabled(!store.settings.showOtherSpaces)
                 Picker("Multi-window click", selection: $store.settings.multiWindowClick) {
                     ForEach(MultiWindowClick.allCases, id: \.self) { click in
                         Text(click.settingsLabel).tag(click)
@@ -35,6 +47,21 @@ struct SettingsView: View {
                     Text("None").tag(StripBackground.none)
                 }
                 .pickerStyle(.segmented)
+                LabeledContent("Icon gap: \(Int(store.settings.effectiveItemSpacing)) pt") {
+                    Slider(
+                        value: $store.settings.itemSpacing,
+                        in: SidestageSettings.itemSpacingRange, step: 1
+                    )
+                    .frame(width: 200)
+                }
+                LabeledContent("Section gap: \(Int(store.settings.effectiveSectionSpacing)) pt") {
+                    Slider(
+                        value: $store.settings.sectionSpacing,
+                        in: SidestageSettings.sectionSpacingRange, step: 2
+                    )
+                    .frame(width: 200)
+                }
+                Toggle("Line between sections", isOn: $store.settings.showSectionDivider)
             }
 
             Section {

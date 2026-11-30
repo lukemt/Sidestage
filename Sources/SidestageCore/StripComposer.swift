@@ -30,12 +30,36 @@ public enum StripComposer {
         for item in current + extras where pinnedCandidates[item.key] == nil {
             pinnedCandidates[item.key] = item
         }
+        // One group per Space, each in pinned order.
         var seenPinned = Set<ItemKey>()
-        var pinned: [StripItem] = []
+        var groups: [SpaceID: (index: Int?, items: [AppGroupItem])] = [:]
         for key in pinnedKeys where seenPinned.insert(key).inserted {
-            if let item = pinnedCandidates[key] {
-                pinned.append(.appGroup(item))
+            guard let item = pinnedCandidates[key] else { continue }
+            if let home = homeWindow(of: item, snapshot: snapshot) {
+                groups[home.spaceID, default: (home.spaceIndex, [])].items.append(item)
+            } else {
+                groups[snapshot.currentSpaceID, default: (nil, [])].items.append(item)
             }
+        }
+        // Groups follow the Space order of Mission Control, the current Space at its own place.
+        // Spaces missing from that order: the current one first, then desktops by number.
+        var position: [SpaceID: Int] = [:]
+        for (index, space) in snapshot.spaceOrder.enumerated() where position[space] == nil {
+            position[space] = index
+        }
+        func rank(_ space: SpaceID) -> (Int, Int, Int, SpaceID) {
+            (
+                position[space] ?? Int.max,
+                space == snapshot.currentSpaceID ? 0 : 1,
+                groups[space]?.index ?? Int.max,
+                space
+            )
+        }
+        var pinned: [StripItem] = []
+        var pinnedGroupStarts: [Int] = []
+        for space in groups.keys.sorted(by: { rank($0) < rank($1) }) {
+            if !pinned.isEmpty { pinnedGroupStarts.append(pinned.count) }
+            pinned += (groups[space]?.items ?? []).map { .appGroup($0) }
         }
 
         // Rule 10: recent part, capped, excluding every pinned key.
@@ -51,7 +75,18 @@ public enum StripComposer {
             .prefix(settings.effectiveMaxRecent)
             .map { .appGroup($0) }
 
-        return Strip(pinned: pinned, recent: recent)
+        return Strip(pinned: pinned, recent: recent, pinnedGroupStarts: pinnedGroupStarts)
+    }
+
+    /// The window that decides which Space an other-Space item belongs to (its badge and its
+    /// pinned group): the front one of its windows. Nil for an item with a stage on this Space.
+    public static func homeWindow(of item: AppGroupItem, snapshot: SystemSnapshot) -> WindowInfo? {
+        guard item.stages.isEmpty else { return nil }
+        if let window = item.elsewhereWindowIDs.lazy.compactMap({ snapshot.window($0) }).first {
+            return window
+        }
+        guard let app = item.appIDs.first else { return nil }
+        return ClickResolver.chooserWindows(for: app, snapshot: snapshot).first
     }
 
     /// Rule 12: items for windows on other Spaces, sorted by key.

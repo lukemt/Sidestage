@@ -356,6 +356,26 @@ final class StripModel: StripActionHandler {
             state.background = settings.settings.background
             changed = true
         }
+        if state.itemSpacing != settings.settings.effectiveItemSpacing {
+            state.itemSpacing = settings.settings.effectiveItemSpacing
+            changed = true
+        }
+        if state.sectionSpacing != settings.settings.effectiveSectionSpacing {
+            state.sectionSpacing = settings.settings.effectiveSectionSpacing
+            changed = true
+        }
+        if state.otherSpaceOpacity != settings.settings.effectiveOtherSpaceOpacity {
+            state.otherSpaceOpacity = settings.settings.effectiveOtherSpaceOpacity
+            changed = true
+        }
+        if state.showsSpaceNumbers != settings.settings.showSpaceNumbers {
+            state.showsSpaceNumbers = settings.settings.showSpaceNumbers
+            changed = true
+        }
+        if state.showsSectionDivider != settings.settings.showSectionDivider {
+            state.showsSectionDivider = settings.settings.showSectionDivider
+            changed = true
+        }
         return changed
     }
 
@@ -367,17 +387,21 @@ final class StripModel: StripActionHandler {
         let names = Dictionary(
             snapshot?.windows.map { ($0.appID, $0.appName) } ?? [], uniquingKeysWith: { first, _ in first })
 
+        let groupStarts = Set(strip.pinnedGroupStarts)
         func model(_ id: String, _ g: AppGroupItem, pinned: Bool, index: Int, count: Int) -> StripItemViewModel {
-            StripItemViewModel(
+            // Pinned items move within their own Space group.
+            let group = pinned ? strip.pinnedGroupRange(containing: index) : 0..<count
+            return StripItemViewModel(
                 id: id, key: g.key,
                 icons: g.appIDs.map { icons.icon(for: $0, size: size) },
                 appNames: g.appIDs.map {
                     names[$0] ?? AppIdentity.runningApplication(for: $0)?.localizedName ?? $0
                 },
                 isActive: g.isActive, hasMultiWindowLook: g.hasMultiWindowLook,
-                isPinned: pinned, canMoveUp: pinned && index > 0,
-                canMoveDown: pinned && index < count - 1,
-                elsewhereBadge: elsewhereBadge(for: g))
+                isPinned: pinned, canMoveUp: pinned && index > group.lowerBound,
+                canMoveDown: pinned && index < group.upperBound - 1,
+                elsewhereBadge: elsewhereBadge(for: g),
+                startsGroup: pinned && groupStarts.contains(index))
         }
         let pinned = pinnedGroups.enumerated().map {
             model($1.0, $1.1, pinned: true, index: $0, count: pinnedGroups.count)
@@ -392,9 +416,7 @@ final class StripModel: StripActionHandler {
 
     /// Badge for an item whose windows are all on other Spaces (it has no stage here).
     private func elsewhereBadge(for item: AppGroupItem) -> String? {
-        guard item.stages.isEmpty, let snapshot, let app = item.appIDs.first,
-              let window = item.elsewhereWindowIDs.lazy.compactMap({ snapshot.window($0) }).first
-                ?? ClickResolver.chooserWindows(for: app, snapshot: snapshot).first
+        guard let snapshot, let window = StripComposer.homeWindow(of: item, snapshot: snapshot)
         else { return nil }
         if window.spaceKind == .fullscreen { return "⤢" }
         return window.spaceIndex.map(String.init) ?? "↗"
@@ -518,7 +540,9 @@ final class StripModel: StripActionHandler {
     func moveUp(itemID: String) {
         guard let key = key(of: itemID) else { return }
         let visible = strip.pinned.compactMap(\.appGroup).map(\.key)
-        guard let i = visible.firstIndex(of: key), i > 0 else { return }
+        guard let i = visible.firstIndex(of: key),
+              i > strip.pinnedGroupRange(containing: i).lowerBound
+        else { return }
         log.write("MOVE \(key) up")
         settings.movePinned(key, before: visible[i - 1])
     }
@@ -526,7 +550,9 @@ final class StripModel: StripActionHandler {
     func moveDown(itemID: String) {
         guard let key = key(of: itemID) else { return }
         let visible = strip.pinned.compactMap(\.appGroup).map(\.key)
-        guard let i = visible.firstIndex(of: key), i < visible.count - 1 else { return }
+        guard let i = visible.firstIndex(of: key),
+              i < strip.pinnedGroupRange(containing: i).upperBound - 1
+        else { return }
         log.write("MOVE \(key) down")
         settings.movePinned(key, after: visible[i + 1])
     }

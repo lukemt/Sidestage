@@ -21,6 +21,8 @@ public protocol WindowInventoryProvider: AnyObject {
     /// Every real window on every Space (inventory filter applied, own pid dropped).
     /// `order` must be the front-to-back index within each window's Space.
     func allWindows() -> [WindowInfo]
+    /// Ids of every Space in Mission Control order (left to right, full-screen Spaces included).
+    func spaceOrder() -> [SpaceID]
 }
 
 /// Stage membership from the WindowManager AX tree (DESIGN.md "Stage membership").

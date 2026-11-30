@@ -430,4 +430,102 @@ import Testing
         let out = engine.update(snapshot: back, settings: settings(showOtherSpaces: true))
         #expect(Set(itemKeys(out.strip.recent)) == [ItemKey(appIDs: ["a.app", "b.app"]), ItemKey("c.app")])
     }
+
+    // MARK: - Pinned groups (rule 9)
+
+    private func away(_ id: WindowID, _ app: AppID, space: SpaceID, index: Int?) -> WindowInfo {
+        WindowInfo(
+            id: id, appID: app, appName: app, spaceID: space,
+            spaceKind: index == nil ? .fullscreen : .user, order: 0, spaceIndex: index)
+    }
+
+    @Test func pinnedPartIsGroupedBySpaceInDesktopOrder() {
+        let snap = snapshot(windows: [
+            window(1, "here1.app", space: Self.currentSpace),
+            window(2, "here2.app", space: Self.currentSpace),
+            away(3, "three.app", space: 30, index: 3),
+            away(4, "two-b.app", space: 20, index: 2),
+            away(5, "full.app", space: 99, index: nil),
+            away(6, "two-a.app", space: 20, index: 2),
+        ])
+        let here = [item(["here1.app"], windowID: 1), item(["here2.app"], windowID: 2)]
+        // Pinned order deliberately mixes the Spaces.
+        let pins = ["full.app", "three.app", "here2.app", "two-b.app", "here1.app", "two-a.app"]
+            .map { ItemKey($0) }
+        let strip = compose(snap, items: here, pinned: pins, settings: settings(showOtherSpaces: true))
+        #expect(itemKeys(strip.pinned) == [
+            "here2.app", "here1.app",   // this Space, pinned order
+            "two-b.app", "two-a.app",   // Desktop 2, pinned order
+            "three.app",                // Desktop 3
+            "full.app",                 // full screen last
+        ].map { ItemKey($0) })
+        #expect(strip.pinnedGroupStarts == [2, 4, 5])
+        #expect(strip.pinnedGroupRange(containing: 0) == 0..<2)
+        #expect(strip.pinnedGroupRange(containing: 3) == 2..<4)
+        #expect(strip.pinnedGroupRange(containing: 5) == 5..<6)
+        #expect(strip.recent.isEmpty)
+
+        // Switch off: only this Space, one group.
+        let off = compose(snap, items: here, pinned: pins, settings: settings(showOtherSpaces: false))
+        #expect(itemKeys(off.pinned) == [ItemKey("here2.app"), ItemKey("here1.app")])
+        #expect(off.pinnedGroupStarts.isEmpty)
+    }
+
+    @Test func firstPinnedGroupNeverStartsWithAGap() {
+        // Nothing pinned on this Space: the first other-Space group is the top of the strip.
+        let snap = snapshot(windows: [
+            away(3, "three.app", space: 30, index: 3),
+            away(4, "two.app", space: 20, index: 2),
+        ])
+        let pins = [ItemKey("three.app"), ItemKey("two.app")]
+        let strip = compose(snap, items: [], pinned: pins, settings: settings(showOtherSpaces: true))
+        #expect(itemKeys(strip.pinned) == [ItemKey("two.app"), ItemKey("three.app")])
+        #expect(strip.pinnedGroupStarts == [1])
+    }
+
+    @Test func itemWithWindowsOnSeveralSpacesJoinsTheGroupOfItsFrontWindow() {
+        let snap = snapshot(windows: [
+            away(3, "multi.app", space: 30, index: 3),
+            away(4, "multi.app", space: 20, index: 2),
+            away(5, "two.app", space: 20, index: 2),
+        ])
+        let pins = [ItemKey("multi.app"), ItemKey("two.app")]
+        let strip = compose(snap, items: [], pinned: pins, settings: settings(showOtherSpaces: true))
+        let multi = strip.pinned.compactMap(\.appGroup).first { $0.key == ItemKey("multi.app") }!
+        let home = StripComposer.homeWindow(of: multi, snapshot: snap)
+        #expect(home?.id == multi.elsewhereWindowIDs.first)
+        // One item, one place: it is in exactly one group.
+        #expect(itemKeys(strip.pinned).filter { $0 == ItemKey("multi.app") }.count == 1)
+        #expect(StripComposer.homeWindow(of: item(["x.app"], windowID: 9), snapshot: snap) == nil)
+    }
+
+    @Test func pinnedGroupsFollowTheSpaceOrderWithTheCurrentSpaceInPlace() {
+        // Mission Control order: Desktop 1 (id 20), full screen (99), current (1), Desktop 3 (30).
+        let windows = [
+            window(1, "here.app", space: Self.currentSpace),
+            away(3, "three.app", space: 30, index: 3),
+            away(4, "one.app", space: 20, index: 1),
+            away(5, "full.app", space: 99, index: nil),
+        ]
+        let snap = SystemSnapshot(
+            currentSpaceID: Self.currentSpace, windows: windows, spaceOrder: [20, 99, 1, 30])
+        let pins = ["here.app", "three.app", "full.app", "one.app"].map { ItemKey($0) }
+        let strip = compose(
+            snap, items: [item(["here.app"], windowID: 1)], pinned: pins,
+            settings: settings(showOtherSpaces: true))
+        #expect(itemKeys(strip.pinned) == ["one.app", "full.app", "here.app", "three.app"].map { ItemKey($0) })
+        #expect(strip.pinnedGroupStarts == [1, 2, 3])
+
+        // The same Spaces seen from Desktop 3: nothing moves.
+        let moved = SystemSnapshot(
+            currentSpaceID: 30,
+            windows: windows, spaceOrder: [20, 99, 1, 30])
+        let there = AppGroupItem(
+            key: ItemKey("three.app"), appIDs: ["three.app"],
+            stages: [StageGroup(windowIDs: [3], isActive: true)], isActive: true,
+            hasMultiWindowLook: false)
+        let after = compose(moved, items: [there], pinned: pins, settings: settings(showOtherSpaces: true))
+        #expect(itemKeys(after.pinned) == itemKeys(strip.pinned))
+        #expect(after.pinnedGroupStarts == strip.pinnedGroupStarts)
+    }
 }

@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// The strip: optional Accessibility warning, pinned items, a short divider, recent items.
+/// The strip: optional Accessibility warning, pinned items (one group per Space), recent items,
+/// with a gap between sections.
 /// Sized by its ideal height; the panel controller reads `fittingSize`.
 struct StripRootView: View {
     let state: StripViewState
@@ -17,7 +18,9 @@ struct StripRootView: View {
     private var layoutKey: [String] {
         state.pinned.map(\.id)
             + state.recent.map(\.id)
+            + state.pinned.filter(\.startsGroup).map { "gap." + $0.id }
             + (state.showsPermissionWarning ? ["sidestage.warning"] : [])
+            + ["gap:\(state.sectionSpacing):\(state.showsSectionDivider):\(state.itemSpacing)"]
     }
 
     /// Ids of the active items: changes here animate the highlight.
@@ -25,31 +28,67 @@ struct StripRootView: View {
         (state.pinned + state.recent).filter { $0.isActive }.map(\.id)
     }
 
+    /// The gap between two sections, with the optional thin line centred in it.
+    @ViewBuilder private var sectionGap: some View {
+        let showsLine = state.showsSectionDivider
+        // A gap of 0 without a line is no view at all: the sections then sit like one list.
+        if state.sectionSpacing > 0 || showsLine {
+            sectionGapBody(showsLine: showsLine)
+        }
+    }
+
+    private func sectionGapBody(showsLine: Bool) -> some View {
+        ZStack {
+            if showsLine {
+                Rectangle()
+                    .fill(Color.primary.opacity(0.25))
+                    .frame(width: state.iconSize * 0.6, height: 1)
+            }
+        }
+        // The gap is extra distance on top of the normal item spacing. This view adds one more
+        // column spacing by being there, so its own height is the gap minus that.
+        .frame(
+            height: max(
+                state.sectionSpacing - StripLayout.cellSpacing(iconGap: state.itemSpacing),
+                showsLine ? 1 : 0))
+        .accessibilityHidden(true)
+    }
+
     var body: some View {
         let iconSize = state.iconSize
-        VStack(spacing: 2) {
+        VStack(spacing: StripLayout.cellSpacing(iconGap: state.itemSpacing)) {
             if state.showsPermissionWarning {
                 PermissionWarningView(iconSize: iconSize, handler: state.handler)
                     .transition(itemTransition)
             }
             ForEach(state.pinned) { item in
-                StripItemView(model: item, iconSize: iconSize, handler: state.handler)
+                if item.startsGroup {
+                    sectionGap.id("gap." + item.id)
+                }
+                StripItemView(
+                    model: item, iconSize: iconSize, handler: state.handler,
+                    iconGap: state.itemSpacing,
+                    otherSpaceOpacity: state.otherSpaceOpacity,
+                    showsSpaceNumber: state.showsSpaceNumbers)
                     .transition(itemTransition)
             }
             if !state.pinned.isEmpty && !state.recent.isEmpty {
-                Rectangle()
-                    .fill(Color.primary.opacity(0.25))
-                    .frame(width: iconSize * 0.6, height: 1)
-                    .padding(.vertical, 3)
+                sectionGap
             }
             ForEach(state.recent) { item in
-                StripItemView(model: item, iconSize: iconSize, handler: state.handler)
+                StripItemView(
+                    model: item, iconSize: iconSize, handler: state.handler,
+                    iconGap: state.itemSpacing,
+                    otherSpaceOpacity: state.otherSpaceOpacity,
+                    showsSpaceNumber: state.showsSpaceNumbers)
                     .transition(itemTransition)
             }
         }
         .padding(.vertical, StripLayout.contentPadding)
         .frame(width: StripLayout.panelWidth(iconSize: iconSize))
         .background(StripBackgroundView(style: state.background))
+        // Nothing to show (an empty Space with other Spaces hidden): no empty pill either.
+        .opacity(state.isEmpty ? 0 : 1)
         .contextMenu {
             Button("Settings…") { state.handler?.openSettings() }
             Button("Quit Sidestage") { state.handler?.quit() }
@@ -59,6 +98,7 @@ struct StripRootView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .coordinateSpace(.named(StripLayout.coordinateSpaceName))
         .animation(.spring(response: 0.35, dampingFraction: 0.82), value: layoutKey)
-        .animation(.easeInOut(duration: 0.2), value: activeKey)
+        // Also moves the neighbours of the active item when it needs room for its highlight.
+        .animation(.easeInOut(duration: 0.22), value: activeKey)
     }
 }

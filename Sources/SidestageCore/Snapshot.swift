@@ -19,6 +19,9 @@ public struct SystemSnapshot: Sendable, Hashable, Codable {
     public var axStages: [[WindowID]]
     public var activeStage: [WindowID]
     public var appFrontOrder: [AppID]
+    /// Every Space in Mission Control order (left to right, full-screen Spaces included).
+    /// Empty when the system layer does not know it.
+    public var spaceOrder: [SpaceID]
 
     public init(
         currentSpaceID: SpaceID,
@@ -26,8 +29,10 @@ public struct SystemSnapshot: Sendable, Hashable, Codable {
         windows: [WindowInfo] = [],
         axStages: [[WindowID]] = [],
         activeStage: [WindowID] = [],
-        appFrontOrder: [AppID] = []
+        appFrontOrder: [AppID] = [],
+        spaceOrder: [SpaceID] = []
     ) {
+        self.spaceOrder = spaceOrder
         self.currentSpaceID = currentSpaceID
         self.currentSpaceIsFullScreen = currentSpaceIsFullScreen
         self.windows = windows

@@ -15,15 +15,29 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     func show() {
         let window = self.window ?? makeWindow()
         self.window = window
+        let front = NSWorkspace.shared.frontmostApplication
+        if front?.processIdentifier != ProcessInfo.processInfo.processIdentifier {
+            previousApp = front
+        }
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
         window.orderFrontRegardless()
     }
 
     func windowWillClose(_ notification: Notification) {
-        // Give up the temporary activation so focus returns to the previously active app.
-        NSApp.hide(nil)
+        // Give focus back to the app that was active before. Never `NSApp.hide`: hiding the
+        // application hides the strip panel too, which looks like the app has quit.
+        let previous = previousApp
+        previousApp = nil
+        if let previous, !previous.isTerminated {
+            previous.activate()
+        } else {
+            NSApp.deactivate()
+        }
     }
+
+    /// The app that was frontmost when the window was opened.
+    private var previousApp: NSRunningApplication?
 
     private func makeWindow() -> NSWindow {
         let hosting = NSHostingController(rootView: SettingsView(store: store))

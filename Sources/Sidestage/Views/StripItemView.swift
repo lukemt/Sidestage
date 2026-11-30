@@ -1,19 +1,33 @@
 import AppKit
+import SidestageCore
 import SwiftUI
 
 /// One strip item: one or more app icons in a cell of width `StripLayout.panelWidth` and height
-/// `iconSize + 8`. Reports clicks and context-menu intents through the handler.
+/// `StripLayout.cellHeight`. Reports clicks and context-menu intents through the handler.
 struct StripItemView: View {
     let model: StripItemViewModel
     let iconSize: Double
     let handler: StripActionHandler?
+    /// Distance between the icon squares of neighbouring items.
+    var iconGap: Double = SidestageSettings.defaultItemSpacing
+    /// Opacity of an item whose windows are all on other Spaces.
+    var otherSpaceOpacity: Double = SidestageSettings.defaultOtherSpaceOpacity
+    /// Draw the desktop-number badge on such an item.
+    var showsSpaceNumber: Bool = true
+
+    /// Colour fades together with the opacity; at full opacity the item looks like any other.
+    private var otherSpaceSaturation: Double {
+        min(1, max(0.2, 1 - (1 - otherSpaceOpacity) * 1.625))
+    }
 
     @State private var hovering = false
     @State private var anchorFrame: CGRect = .zero
 
     var body: some View {
         let width = StripLayout.panelWidth(iconSize: iconSize)
-        let side = iconSize + 8
+        let side = iconSize + StripLayout.highlightMargin
+        let height = StripLayout.cellHeight(
+            iconSize: iconSize, iconGap: iconGap, isActive: model.isActive)
         ZStack {
             if model.isActive {
                 RoundedRectangle(cornerRadius: 10)
@@ -26,11 +40,11 @@ struct StripItemView: View {
                     .transition(.opacity)
             }
             iconGroup
-                .saturation(model.elsewhereBadge == nil ? 1 : 0.35)
-                .opacity(model.elsewhereBadge == nil ? 1 : 0.6)
+                .saturation(model.elsewhereBadge == nil ? 1 : otherSpaceSaturation)
+                .opacity(model.elsewhereBadge == nil ? 1 : otherSpaceOpacity)
                 .scaleEffect(hovering ? 1.08 : 1)
                 .animation(.easeOut(duration: 0.12), value: hovering)
-            if let badge = model.elsewhereBadge {
+            if showsSpaceNumber, let badge = model.elsewhereBadge {
                 Text(badge)
                     .font(.system(size: max(9, iconSize * 0.22), weight: .bold, design: .rounded))
                     .foregroundStyle(.white)
@@ -42,7 +56,7 @@ struct StripItemView: View {
                     .allowsHitTesting(false)
             }
         }
-        .frame(width: width, height: side)
+        .frame(width: width, height: height)
         .overlay(alignment: .leading) {
             if model.isActive {
                 Capsule()

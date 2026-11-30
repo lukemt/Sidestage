@@ -19,13 +19,15 @@ struct SnapshotBuilder {
         let space = inventory.currentSpace()
         let windows = inventory.allWindows()
         let front = frontOrder.frontToBackAppIDs()
+        let order = inventory.spaceOrder()
         guard let space else {
-            return SystemSnapshot(currentSpaceID: 0, windows: windows, appFrontOrder: front)
+            return SystemSnapshot(
+                currentSpaceID: 0, windows: windows, appFrontOrder: front, spaceOrder: order)
         }
         if space.kind == .fullscreen {
             return SystemSnapshot(
                 currentSpaceID: space.id, currentSpaceIsFullScreen: true,
-                windows: windows, appFrontOrder: front)
+                windows: windows, appFrontOrder: front, spaceOrder: order)
         }
         let current = windows.filter { $0.spaceID == space.id }
         let parked = stageReader.parkedStages()
@@ -35,7 +37,8 @@ struct SnapshotBuilder {
             ? Self.splittingAppPiles(parked, appOf: appOf) : parked
         return SystemSnapshot(
             currentSpaceID: space.id, currentSpaceIsFullScreen: false, windows: windows,
-            axStages: stages, activeStage: active, appFrontOrder: front)
+            axStages: stages, activeStage: active, appFrontOrder: front,
+            spaceOrder: order)
     }
 
     /// Stage Manager's "Show windows from an application: One at a Time"

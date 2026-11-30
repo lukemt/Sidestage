@@ -223,10 +223,20 @@ public enum StripItem: Sendable, Hashable, Identifiable {
 public struct Strip: Sendable, Hashable {
     public var pinned: [StripItem]
     public var recent: [StripItem]
+    /// Rule 9: indices in `pinned` where the group of another Space begins. Ascending, never 0.
+    public var pinnedGroupStarts: [Int]
 
-    public init(pinned: [StripItem] = [], recent: [StripItem] = []) {
+    public init(pinned: [StripItem] = [], recent: [StripItem] = [], pinnedGroupStarts: [Int] = []) {
         self.pinned = pinned
         self.recent = recent
+        self.pinnedGroupStarts = pinnedGroupStarts
+    }
+
+    /// Bounds in `pinned` of the Space group that holds `index`.
+    public func pinnedGroupRange(containing index: Int) -> Range<Int> {
+        let lower = pinnedGroupStarts.last { $0 <= index } ?? 0
+        let upper = pinnedGroupStarts.first { $0 > index } ?? pinned.count
+        return lower..<upper
     }
 
     public static let empty = Strip()

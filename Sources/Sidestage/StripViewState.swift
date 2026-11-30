@@ -21,6 +21,19 @@ enum StripLayout {
     static let backgroundCornerRadius: CGFloat = 14
     /// Valid icon size range (settings slider).
     static let iconSizeRange: ClosedRange<Double> = 32...64
+    /// Room the active highlight needs around the icon, in total (both sides together).
+    static let highlightMargin: CGFloat = 8
+
+    /// Height of one item cell. The cell carries up to `highlightMargin` of the icon gap; the
+    /// active item always has the full margin, so with a small gap its neighbours make room.
+    static func cellHeight(iconSize: Double, iconGap: Double, isActive: Bool) -> CGFloat {
+        CGFloat(iconSize) + (isActive ? highlightMargin : min(CGFloat(iconGap), highlightMargin))
+    }
+
+    /// Column spacing between cells: the part of the icon gap the cells do not carry.
+    static func cellSpacing(iconGap: Double) -> CGFloat {
+        max(CGFloat(iconGap) - highlightMargin, 0)
+    }
 
     /// Exact panel width for an icon size.
     static func panelWidth(iconSize: Double) -> CGFloat {
@@ -50,6 +63,8 @@ struct StripItemViewModel: Identifiable, Equatable {
     /// Set when every window of the item is on another Space: the desktop number, or a
     /// full-screen glyph. The item is drawn dimmed with this badge; a click goes there.
     var elsewhereBadge: String? = nil
+    /// First pinned item of another Space's group: a section gap is drawn above it.
+    var startsGroup: Bool = false
 }
 
 /// User intents raised by the strip views. Implemented by the app model.
@@ -76,6 +91,16 @@ final class StripViewState {
     /// Icon edge length in points (settings.iconSize, clamped to `StripLayout.iconSizeRange`).
     var iconSize: Double = SidestageSettings.defaultIconSize
     var background: StripBackground = .glass
+    /// Distance in points between the icon squares of neighbouring items (0 = touching).
+    var itemSpacing: Double = SidestageSettings.defaultItemSpacing
+    /// Height in points of the gap between sections.
+    var sectionSpacing: Double = SidestageSettings.defaultSectionSpacing
+    /// Draw a thin line inside each section gap.
+    var showsSectionDivider: Bool = false
+    /// Opacity of items whose windows are all on other Spaces.
+    var otherSpaceOpacity: Double = SidestageSettings.defaultOtherSpaceOpacity
+    /// Draw the desktop-number badge on items from other Spaces.
+    var showsSpaceNumbers: Bool = true
     /// Show the small Accessibility warning item at the top of the strip.
     var showsPermissionWarning: Bool = false
 
