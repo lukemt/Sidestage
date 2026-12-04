@@ -71,6 +71,19 @@ public struct SystemSnapshot: Sendable, Hashable, Codable {
         windows.filter { $0.appID == appID }
     }
 
+    /// The full-screen windows, in `windows` order.
+    public var fullScreenWindows: [WindowInfo] {
+        windows.filter { $0.spaceKind == .fullscreen }
+    }
+
+    /// Rule 18: the snapshot as the app items see it when full-screen windows are items of
+    /// their own — the same, minus those windows.
+    public func withoutFullScreenWindows() -> SystemSnapshot {
+        var copy = self
+        copy.windows.removeAll { $0.spaceKind == .fullscreen }
+        return copy
+    }
+
     /// Index of `appID` in `appFrontOrder` (0 = frontmost), or nil if absent.
     public func frontRank(of appID: AppID) -> Int? {
         appFrontOrder.firstIndex(of: appID)

@@ -73,6 +73,9 @@ struct StripItemViewModel: Identifiable, Equatable {
     var startsGroup: Bool = false
     /// Layers of the multi-window pile: 2 for exactly two windows, else 3.
     var pileLayers: Int = 3
+    /// Rule 18: set (possibly empty) for a full-screen window item — the window title. Such an
+    /// item is drawn as an icon on a small screen and cannot be pinned.
+    var fullScreenTitle: String? = nil
 }
 
 /// A loose window item (rule 17): a ghost tile outside the strip proper.

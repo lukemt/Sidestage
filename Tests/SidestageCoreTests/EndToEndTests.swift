@@ -140,4 +140,78 @@ private func keys(_ section: [StripItem]) -> [ItemKey] { section.compactMap { $0
                                      appFrontOrder: [notes, chrome]))
         #expect(keys(r.strip.recent) == [ItemKey(chrome), ItemKey(notes)])
     }
+
+    // Rule 18.
+    @Test func fullScreenWindowsAreItemsBetweenTheSpaceGroups() {
+        var p = Pipeline()
+        p.ranks.pin(ItemKey(chrome))
+        p.ranks.pin(ItemKey(notes))
+        // Mission Control: desktop 1, Xcode full screen (5), Outlook full screen (6), desktop 2.
+        let s = SystemSnapshot(
+            currentSpaceID: space,
+            windows: [
+                win(1, chrome, order: 0), win(2, notes, order: 0, space: 2),
+                win(3, xcode, order: 0, space: 5, kind: .fullscreen),
+                win(4, outlook, order: 0, space: 6, kind: .fullscreen),
+                win(5, chrome, order: 0, space: 7, kind: .fullscreen),
+            ],
+            activeStage: [1], spaceOrder: [1, 5, 6, 2, 7])
+        let r = p.run(s)
+        #expect(r.strip.pinned.map(\.id) == [
+            "app:" + chrome, "fullscreen:3", "fullscreen:4", "app:" + notes, "fullscreen:5",
+        ])
+        // Neighbouring full-screen windows share a group.
+        #expect(r.strip.pinnedGroupStarts == [1, 3, 4])
+        #expect(r.strip.recent.isEmpty)
+
+        // Chrome's full-screen window is no window of the Chrome item: no pile, a plain click.
+        let item = r.strip.pinned[0].appGroup!
+        #expect(!item.hasMultiWindowLook)
+        let seen = p.engine.update(snapshot: s, settings: p.settings).itemSnapshot
+        #expect(seen.windows.map(\.id) == [1, 2])
+        #expect(ClickResolver.resolve(item, snapshot: seen, mode: .automatic) == .none)
+    }
+
+    @Test func fullScreenWindowsNeedNoPinnedItemsAndNoOtherSpaces() {
+        var p = Pipeline()
+        p.settings.showOtherSpaces = false
+        let s = SystemSnapshot(
+            currentSpaceID: space,
+            windows: [win(1, chrome, order: 0), win(3, xcode, order: 0, space: 5, kind: .fullscreen)],
+            activeStage: [1], spaceOrder: [1, 5])
+        let r = p.run(s)
+        #expect(r.strip.pinned.map(\.id) == ["fullscreen:3"])
+        #expect(r.strip.pinnedGroupStarts.isEmpty)
+        #expect(keys(r.strip.recent) == [ItemKey(chrome)])
+        // An app that is full screen only has no dimmed item besides.
+        p.settings.showOtherSpaces = true
+        #expect(keys(p.run(s).strip.recent) == [ItemKey(chrome)])
+
+        // On the full-screen Space itself the strip is empty (rule 13).
+        var there = s
+        there.currentSpaceID = 5
+        there.currentSpaceIsFullScreen = true
+        #expect(p.run(there).strip.isEmpty)
+    }
+
+    @Test func fullScreenSettingOffKeepsTheOldRules() {
+        var p = Pipeline()
+        p.settings.showFullScreenWindows = false
+        let s = SystemSnapshot(
+            currentSpaceID: space,
+            windows: [
+                win(1, chrome, order: 0), win(5, chrome, order: 0, space: 7, kind: .fullscreen),
+                win(3, xcode, order: 0, space: 5, kind: .fullscreen),
+            ],
+            activeStage: [1], spaceOrder: [1, 5, 7])
+        let r = p.run(s)
+        #expect(r.strip.pinned.isEmpty)
+        #expect(Set(keys(r.strip.recent)) == [ItemKey(chrome), ItemKey(xcode)])
+        let item = r.strip.recent.compactMap(\.appGroup).first { $0.key == ItemKey(chrome) }!
+        #expect(item.hasMultiWindowLook)
+        guard case .windowList = ClickResolver.resolve(item, snapshot: s, mode: .automatic) else {
+            Issue.record("expected the window list")
+            return
+        }
+    }
 }

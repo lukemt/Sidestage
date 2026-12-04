@@ -46,6 +46,9 @@ To update, pull and run `scripts/run.sh` again.
 - **Apps on other desktops**: drawn dimmed. A click goes to that desktop.
 - **Stack look**: an app with several windows is drawn as a small pile. A click opens
   App Exposé or a window list.
+- **Full-screen windows**: each one is an item of its own, the app icon on a small dark
+  screen, placed between the desktop groups where its Space is in Mission Control. A click
+  goes there.
 - **Ghost items**: windows that Stage Manager gives no stage, such as an incoming-call window
   or the settings window of a menu-bar app, appear as glowing outlines above or below the
   strip. A click brings the window forward.

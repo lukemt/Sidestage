@@ -2,7 +2,8 @@
 
 /// Click behaviour for items with the multi-window look (rule 15).
 public enum MultiWindowClick: String, Sendable, Hashable, Codable, CaseIterable {
-    /// Native App Exposé, unless the app has a full-screen window — then the own window list.
+    /// Native App Exposé, unless the app has a full-screen window that has no item of its own
+    /// (rule 18 off) — then the own window list.
     case automatic
     /// Always the own window list (all windows of the app on every Space).
     case windowList
@@ -62,6 +63,8 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
     /// Rule 17: show windows of apps that have no stage (menu-bar apps and the like).
     public var showLooseWindows: Bool
     public var looseWindowsPosition: LooseWindowsPosition
+    /// Rule 18: show each full-screen window as an item of its own.
+    public var showFullScreenWindows: Bool
     public var launchAtLogin: Bool
     /// Pinned item ranks; wrap in `RankStore(ranks:)` to read or edit the pinned order.
     public var pinnedRanks: [PinnedRank]
@@ -88,6 +91,7 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         showSpaceNumbers: Bool = false,
         showLooseWindows: Bool = true,
         looseWindowsPosition: LooseWindowsPosition = .top,
+        showFullScreenWindows: Bool = true,
         launchAtLogin: Bool = false,
         pinnedRanks: [PinnedRank] = []
     ) {
@@ -103,6 +107,7 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         self.showSpaceNumbers = showSpaceNumbers
         self.showLooseWindows = showLooseWindows
         self.looseWindowsPosition = looseWindowsPosition
+        self.showFullScreenWindows = showFullScreenWindows
         self.launchAtLogin = launchAtLogin
         self.pinnedRanks = pinnedRanks
     }
@@ -136,7 +141,7 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
     private enum CodingKeys: String, CodingKey {
         case maxRecent, showOtherSpaces, multiWindowClick, iconSize, background,
             itemSpacing, sectionSpacing, showSectionDivider, otherSpaceOpacity, showSpaceNumbers,
-            showLooseWindows, looseWindowsPosition, launchAtLogin, pinnedRanks
+            showLooseWindows, looseWindowsPosition, showFullScreenWindows, launchAtLogin, pinnedRanks
     }
 
     public init(from decoder: any Decoder) throws {
@@ -167,6 +172,9 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         looseWindowsPosition =
             (try? c.decodeIfPresent(LooseWindowsPosition.self, forKey: .looseWindowsPosition))
             ?? d.looseWindowsPosition
+        showFullScreenWindows =
+            (try? c.decodeIfPresent(Bool.self, forKey: .showFullScreenWindows))
+            ?? d.showFullScreenWindows
         launchAtLogin =
             (try? c.decodeIfPresent(Bool.self, forKey: .launchAtLogin)) ?? d.launchAtLogin
         let lossy = (try? c.decodeIfPresent([LossyPinnedRank].self, forKey: .pinnedRanks)) ?? []
@@ -194,6 +202,7 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         try c.encode(showSpaceNumbers, forKey: .showSpaceNumbers)
         try c.encode(showLooseWindows, forKey: .showLooseWindows)
         try c.encode(looseWindowsPosition, forKey: .looseWindowsPosition)
+        try c.encode(showFullScreenWindows, forKey: .showFullScreenWindows)
         try c.encode(launchAtLogin, forKey: .launchAtLogin)
         try c.encode(pinnedRanks, forKey: .pinnedRanks)
     }

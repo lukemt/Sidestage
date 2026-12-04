@@ -12,14 +12,20 @@ public struct StripEngine: Sendable, Hashable {
     public struct Output: Sendable, Hashable {
         public var items: [AppGroupItem]
         public var strip: Strip
+        /// The snapshot the app items were built from: the given one, without the full-screen
+        /// windows when those are items of their own (rule 18). Clicks resolve against it.
+        public var itemSnapshot: SystemSnapshot
     }
 
     /// Order matters: the active item is stamped before composing so it is first in the same pass.
     /// Pinned order comes from `settings.pinnedRanks`.
-    public mutating func update(snapshot: SystemSnapshot, settings: SidestageSettings) -> Output {
-        let stages = tracker.update(with: snapshot)
+    public mutating func update(snapshot full: SystemSnapshot, settings: SidestageSettings) -> Output {
+        let stages = tracker.update(with: full)
+        // Rule 18: full-screen windows that are items of their own are no app windows.
+        let own = settings.showFullScreenWindows
+        let snapshot = own ? full.withoutFullScreenWindows() : full
         let items = ItemBuilder.build(stages: stages, snapshot: snapshot)
-        recency.retain(apps: Set(snapshot.windows.map(\.appID)))
+        recency.retain(apps: Set(full.windows.map(\.appID)))
         let activeKey = snapshot.currentSpaceIsFullScreen ? nil : items.first(where: \.isActive)?.key
         recency.observe(activeKey: activeKey)
         let strip = StripComposer.compose(
@@ -27,7 +33,8 @@ public struct StripEngine: Sendable, Hashable {
             recencyStamps: recency.stamps,
             pinnedKeys: RankStore(ranks: settings.pinnedRanks).orderedKeys,
             settings: settings,
-            elsewhereStages: tracker.rememberedStagesElsewhere(in: snapshot))
-        return Output(items: items, strip: strip)
+            elsewhereStages: tracker.rememberedStagesElsewhere(in: snapshot),
+            fullScreenWindows: own ? full.fullScreenWindows : [])
+        return Output(items: items, strip: strip, itemSnapshot: snapshot)
     }
 }

@@ -444,4 +444,42 @@ struct StripModelTests {
         await rig.model.lastActionTask?.value
         #expect(rig.activator.activated.map(\.0) == [71, 72])
     }
+
+    @Test func fullScreenWindowIsItsOwnItemAndAClickGoesThere() async {
+        let rig = Rig()
+        rig.twoStages()
+        // A also has a full-screen window; Mission Control: desktop 1, A full screen, desktop 2.
+        rig.inventory.windows += [
+            WindowInfo(id: 9, appID: "A", appName: "A", spaceID: 5, spaceKind: .fullscreen, order: 0, title: "Film"),
+            rig.win(3, "C", order: 0, space: 2),
+        ]
+        rig.inventory.order = [1, 5, 2]
+        rig.model.refresh()
+        for id in ["app:A", "app:C"] {
+            rig.model.togglePin(itemID: id)
+            rig.model.refresh(force: true)
+        }
+        let pinned = rig.model.state.pinned
+        #expect(pinned.map(\.id) == ["app:A", "fullscreen:9", "app:C"])
+        #expect(pinned.map(\.startsGroup) == [false, true, true])
+        #expect(pinned.map(\.fullScreenTitle) == [nil, "Film", nil])
+        #expect(pinned.map(\.hasMultiWindowLook) == [false, false, false])
+        #expect(pinned.allSatisfy { !$0.canMoveUp && !$0.canMoveDown })
+
+        // It cannot be pinned or moved, and does not disturb moving its neighbours.
+        rig.model.togglePin(itemID: "fullscreen:9")
+        rig.model.moveDown(itemID: "app:A")
+        rig.model.moveUp(itemID: "app:C")
+        #expect(rig.settings.pinnedKeys.map(\.rawValue) == ["A", "C"])
+
+        rig.model.click(itemID: "fullscreen:9", anchor: .zero)
+        await rig.model.lastActionTask?.value
+        #expect(rig.activator.activated.map(\.0) == [9])
+
+        rig.settings.settings.showFullScreenWindows = false
+        rig.model.refresh(force: true)
+        #expect(rig.model.state.pinned.map(\.id) == ["app:A", "app:C"])
+        #expect(rig.model.state.pinned.first?.hasMultiWindowLook == true)
+        rig.model.stop()
+    }
 }

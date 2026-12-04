@@ -214,23 +214,51 @@ public struct LooseWindowItem: Sendable, Hashable, Codable, Identifiable {
     }
 }
 
-/// Something the strip draws. Only app groups exist today; separators, buttons and widgets
-/// will be added as further cases (DESIGN.md "Later"). Switch with a `default` branch in UI.
+/// Rule 18: one full-screen window, drawn as an item of its own at the place of its Space.
+public struct FullScreenItem: Sendable, Hashable, Codable, Identifiable {
+    public var windowID: WindowID
+    public var appID: AppID
+    public var appName: String
+    public var spaceID: SpaceID
+    /// Cached window title, when known.
+    public var title: String?
+
+    /// `"fullscreen:" + windowID`; never collides with another `StripItem.id`.
+    public var id: String { "fullscreen:\(windowID)" }
+
+    public init(windowID: WindowID, appID: AppID, appName: String, spaceID: SpaceID, title: String? = nil) {
+        self.windowID = windowID
+        self.appID = appID
+        self.appName = appName
+        self.spaceID = spaceID
+        self.title = title
+    }
+}
+
+/// Something the strip draws. Separators, buttons and widgets will be added as further cases
+/// (DESIGN.md "Later"). Switch with a `default` branch in UI.
 public enum StripItem: Sendable, Hashable, Identifiable {
     case appGroup(AppGroupItem)
+    case fullScreen(FullScreenItem)
 
     /// Stable identity for diffing/animation. For `.appGroup` it is `"app:" + key.rawValue`.
     public var id: String {
         switch self {
         case .appGroup(let item): "app:" + item.key.rawValue
+        case .fullScreen(let item): item.id
         }
     }
 
     /// The app group, if this item is one.
     public var appGroup: AppGroupItem? {
-        switch self {
-        case .appGroup(let item): item
-        }
+        if case .appGroup(let item) = self { return item }
+        return nil
+    }
+
+    /// The full-screen window item, if this item is one.
+    public var fullScreen: FullScreenItem? {
+        if case .fullScreen(let item) = self { return item }
+        return nil
     }
 }
 
@@ -240,10 +268,12 @@ public enum StripItem: Sendable, Hashable, Identifiable {
 /// - No item key appears twice across both parts.
 /// - `recent.count <= max(0, settings.maxRecent)`; pinned items do not count toward the cap.
 /// - Both parts are empty on a full-screen Space (rule 13).
+/// - Full-screen window items (rule 18) are in `pinned` only, never in a group with app items.
 public struct Strip: Sendable, Hashable {
     public var pinned: [StripItem]
     public var recent: [StripItem]
     /// Rule 9: indices in `pinned` where the group of another Space begins. Ascending, never 0.
+    /// Full-screen window items of neighbouring Spaces share one group.
     public var pinnedGroupStarts: [Int]
     /// Rule 17: one item per app with loose windows, the app with the front window first.
     /// Drawn outside the strip proper; not part of `allItems`.

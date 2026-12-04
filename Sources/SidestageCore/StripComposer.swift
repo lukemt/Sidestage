@@ -1,12 +1,16 @@
 public enum StripComposer {
     /// Builds the strip from already-built current-Space items and plain ordering values.
+    ///
+    /// `fullScreenWindows` become items of their own (rule 18); `snapshot` must then not hold
+    /// them (`SystemSnapshot.withoutFullScreenWindows`), so that no app item counts them too.
     public static func compose(
         items: [AppGroupItem],
         snapshot: SystemSnapshot,
         recencyStamps: [ItemKey: UInt64],
         pinnedKeys: [ItemKey],
         settings: SidestageSettings,
-        elsewhereStages: [[WindowID]] = []
+        elsewhereStages: [[WindowID]] = [],
+        fullScreenWindows: [WindowInfo] = []
     ) -> Strip {
         // Rule 13: nothing on a full-screen Space.
         if snapshot.currentSpaceIsFullScreen { return .empty }
@@ -33,14 +37,31 @@ public enum StripComposer {
         }
         // One group per Space, each in pinned order.
         var seenPinned = Set<ItemKey>()
-        var groups: [SpaceID: (index: Int?, items: [AppGroupItem])] = [:]
+        var groups: [SpaceID: (index: Int?, items: [StripItem])] = [:]
         for key in pinnedKeys where seenPinned.insert(key).inserted {
             guard let item = pinnedCandidates[key] else { continue }
             if let home = homeWindow(of: item, snapshot: snapshot) {
-                groups[home.spaceID, default: (home.spaceIndex, [])].items.append(item)
+                groups[home.spaceID, default: (home.spaceIndex, [])].items.append(.appGroup(item))
             } else {
-                groups[snapshot.currentSpaceID, default: (nil, [])].items.append(item)
+                groups[snapshot.currentSpaceID, default: (nil, [])].items.append(.appGroup(item))
             }
+        }
+        // Rule 18: every full-screen window is an item at the place of its own Space.
+        var fullScreenSpaces = Set<SpaceID>()
+        var seenFullScreen = Set<WindowID>()
+        for window in fullScreenWindows
+        where !window.appID.isEmpty && window.spaceID != snapshot.currentSpaceID
+            && groups[window.spaceID] == nil && seenFullScreen.insert(window.id).inserted {
+            fullScreenSpaces.insert(window.spaceID)
+            groups[window.spaceID] = (
+                nil,
+                [
+                    .fullScreen(
+                        FullScreenItem(
+                            windowID: window.id, appID: window.appID, appName: window.appName,
+                            spaceID: window.spaceID, title: window.title))
+                ]
+            )
         }
         // Groups follow the Space order of Mission Control, the current Space at its own place.
         // Spaces missing from that order: the current one first, then desktops by number.
@@ -58,9 +79,14 @@ public enum StripComposer {
         }
         var pinned: [StripItem] = []
         var pinnedGroupStarts: [Int] = []
+        var previous: SpaceID?
         for space in groups.keys.sorted(by: { rank($0) < rank($1) }) {
-            if !pinned.isEmpty { pinnedGroupStarts.append(pinned.count) }
-            pinned += (groups[space]?.items ?? []).map { .appGroup($0) }
+            // Full-screen windows next to each other form one group.
+            let joins = previous.map { fullScreenSpaces.contains($0) } == true
+                && fullScreenSpaces.contains(space)
+            if !pinned.isEmpty && !joins { pinnedGroupStarts.append(pinned.count) }
+            pinned += groups[space]?.items ?? []
+            previous = space
         }
 
         // Rule 10: recent part, capped, excluding every pinned key.

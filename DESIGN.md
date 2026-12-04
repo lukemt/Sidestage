@@ -87,6 +87,17 @@ windows never seen on the current Space (only if the cache proves too thin).
     has no remembered stages and shows per app.
 13. On a full-screen Space the strip shows nothing.
 
+### Full-screen windows
+18. Setting `showFullScreenWindows` (default on): every full-screen window is an item of its
+    own — the app icon on a small dark screen — and no longer a window of its app's item. So
+    it gives that item neither the multi-window look nor a layer of the pile, an app that is
+    full screen only has no dimmed item besides, and rule 15 always gets native App Exposé.
+    The items sit between the pinned groups, each at the place of its Space in the Mission
+    Control order (rule 9); full-screen windows next to each other form one group. They are
+    shown with `showOtherSpaces` off too, need no pinned item around them, cannot be pinned
+    or moved and do not count toward `maxRecent`. A click goes to the window. Off: a
+    full-screen window is a window on another Space like any other (rules 6, 12, 15).
+
 ### Loose windows
 17. Some windows get no stage from Stage Manager and are easy to lose: the real windows of apps
     that are not regular apps (menu-bar apps and the like; Sidestage's own settings window is
@@ -105,8 +116,8 @@ windows never seen on the current Space (only if the cache proves too thin).
 14. Item without the multi-window look: activate the front window of its stage. If it is already
     active, do nothing.
 15. Item with the multi-window look, setting `multiWindowClick`:
-    - `automatic` (default): native App Exposé, unless the app has a full-screen window — then the
-      own window list.
+    - `automatic` (default): native App Exposé, unless the app has a full-screen window that is
+      no item of its own (rule 18 off) — then the own window list.
     - `windowList`: always the own window list (all windows of the app on every Space).
     - `activateThenChoose`: activate the most recent stage; a click while active opens the chooser.
 16. Multi-app items with more than one stage use the first app's windows for the chooser.
@@ -117,7 +128,7 @@ windows never seen on the current Space (only if the cache proves too thin).
 keeps the room its highlight needs and its neighbours move aside), `sectionSpacing`,
 `showSectionDivider`,
 `otherSpaceOpacity` (0.2–1, default 0.75), `showSpaceNumbers` (default off),
-`showLooseWindows`, `looseWindowsPosition` (`top` / `bottom`),
+`showLooseWindows`, `looseWindowsPosition` (`top` / `bottom`), `showFullScreenWindows`,
 `launchAtLogin`, pinned ranks.
 
 ## Architecture

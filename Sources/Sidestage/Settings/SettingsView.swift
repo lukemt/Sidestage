@@ -35,6 +35,7 @@ struct SettingsView: View {
                     Text("Below the strip").tag(LooseWindowsPosition.bottom)
                 }
                 .disabled(!store.settings.showLooseWindows)
+                Toggle("Show full-screen windows", isOn: $store.settings.showFullScreenWindows)
                 Picker("Multi-window click", selection: $store.settings.multiWindowClick) {
                     ForEach(MultiWindowClick.allCases, id: \.self) { click in
                         Text(click.settingsLabel).tag(click)

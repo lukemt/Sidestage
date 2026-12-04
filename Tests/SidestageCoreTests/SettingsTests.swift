@@ -144,6 +144,8 @@ import Testing
 
     @Test func looseWindowSettingsRoundTripAndDefault() throws {
         #expect(SidestageSettings.default.showLooseWindows)
+        #expect(SidestageSettings.default.showFullScreenWindows)
+        #expect(try !decode(#"{"showFullScreenWindows":false}"#).showFullScreenWindows)
         #expect(SidestageSettings.default.looseWindowsPosition == .top)
         let s = SidestageSettings(showLooseWindows: false, looseWindowsPosition: .bottom)
         let data = try JSONEncoder().encode(s)

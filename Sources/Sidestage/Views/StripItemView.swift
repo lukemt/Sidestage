@@ -81,14 +81,16 @@ struct StripItemView: View {
         .accessibilityLabel(label)
         .accessibilityAddTraits(model.isActive ? [.isButton, .isSelected] : .isButton)
         .contextMenu {
-            Button(model.isPinned ? "Unpin" : "Pin") { handler?.togglePin(itemID: model.id) }
-            if model.isPinned {
-                Button("Move Up") { handler?.moveUp(itemID: model.id) }
-                    .disabled(!model.canMoveUp)
-                Button("Move Down") { handler?.moveDown(itemID: model.id) }
-                    .disabled(!model.canMoveDown)
+            if model.fullScreenTitle == nil {
+                Button(model.isPinned ? "Unpin" : "Pin") { handler?.togglePin(itemID: model.id) }
+                if model.isPinned {
+                    Button("Move Up") { handler?.moveUp(itemID: model.id) }
+                        .disabled(!model.canMoveUp)
+                    Button("Move Down") { handler?.moveDown(itemID: model.id) }
+                        .disabled(!model.canMoveDown)
+                }
+                Divider()
             }
-            Divider()
             Button("Settings…") { handler?.openSettings() }
             Button("Quit Sidestage") { handler?.quit() }
         }
@@ -96,6 +98,9 @@ struct StripItemView: View {
 
     private var label: String {
         let names = model.appNames.joined(separator: " + ")
+        if let title = model.fullScreenTitle {
+            return (title.isEmpty || title == names ? names : "\(title) — \(names)") + " — full screen"
+        }
         guard let badge = model.elsewhereBadge else { return names }
         if badge == "⤢" { return names + " — full screen" }
         return Int(badge) != nil ? names + " — on Desktop \(badge)" : names + " — on another desktop"
@@ -109,7 +114,9 @@ struct StripItemView: View {
     private var iconGroup: some View {
         let icons = Array(model.icons.prefix(3))
         return ZStack {
-            if icons.count == 1, let image = icons.first {
+            if model.fullScreenTitle != nil, let image = icons.first {
+                screenTile(image)
+            } else if icons.count == 1, let image = icons.first {
                 if model.hasMultiWindowLook {
                     if model.pileLayers == 2 {
                         // Exactly two windows: two layers, so the pile does not promise more.
@@ -150,6 +157,19 @@ struct StripItemView: View {
             .shadow(color: .black.opacity(0.45), radius: 1.5, y: -1)
             .frame(width: iconSize, height: iconSize, alignment: .top)
             .offset(y: iconSize * top)
+    }
+
+    /// Rule 18: a full-screen window — the icon on a small dark screen, the screen as wide as
+    /// an icon and flatter, so it reads as a display and not as an app tile.
+    private func screenTile(_ image: NSImage) -> some View {
+        let shape = RoundedRectangle(cornerRadius: iconSize * 0.14, style: .continuous)
+        return ZStack {
+            shape.fill(Color.black.opacity(0.82))
+            shape.strokeBorder(Color.white.opacity(0.38), lineWidth: 1)
+            iconImage(image, side: iconSize * 0.5)
+        }
+        .frame(width: iconSize * 0.94, height: iconSize * 0.68)
+        .shadow(color: .black.opacity(0.3), radius: 1.5, y: 1)
     }
 
     private func iconImage(_ image: NSImage, side: CGFloat) -> some View {
