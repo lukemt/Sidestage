@@ -7,6 +7,9 @@ struct SettingsView: View {
     @Bindable var store: SettingsStore
     @State private var launchEnabled = false
     @State private var launchError: String?
+    @State private var newIgnoredApp = ""
+    @State private var originsText = ""
+    @State private var tokenCopied = false
 
     var body: some View {
         Form {
@@ -69,6 +72,7 @@ struct SettingsView: View {
                     .frame(width: 200)
                 }
                 Toggle("Line between sections", isOn: $store.settings.showSectionDivider)
+                Toggle("Keep the strip above windows", isOn: $store.settings.stripAboveWindows)
             }
 
             Section {
@@ -79,6 +83,47 @@ struct SettingsView: View {
                         .foregroundStyle(.red)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+            }
+
+            Section("Status and calls") {
+                Toggle("Show apps using the microphone at the top", isOn: $store.settings.detectCalls)
+                ForEach(store.settings.micIgnoredApps, id: \.self) { appID in
+                    AppRow(appID: appID, help: "Show again") {
+                        store.settings.micIgnoredApps.removeAll { $0 == appID }
+                    }
+                }
+                .disabled(!store.settings.detectCalls)
+                HStack {
+                    TextField("Never show this app (bundle id)", text: $newIgnoredApp)
+                        .onSubmit(addIgnoredApp)
+                    Button("Add", action: addIgnoredApp)
+                        .disabled(newIgnoredApp.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+                .disabled(!store.settings.detectCalls)
+
+                Toggle("Accept status from apps", isOn: $store.settings.apiEnabled)
+                Group {
+                    TextField(
+                        "Port (127.0.0.1)", value: $store.settings.apiPort,
+                        format: .number.grouping(.never))
+                    LabeledContent("Token") {
+                        HStack {
+                            Text(APIToken.defaultFileURL.path)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .textSelection(.enabled)
+                                .lineLimit(1)
+                                .truncationMode(.head)
+                            Button(tokenCopied ? "Copied" : "Copy token", action: copyToken)
+                        }
+                    }
+                    TextField("Allowed web origins", text: $originsText, prompt: Text("none"))
+                        .onSubmit(applyOrigins)
+                    Text("Comma-separated, e.g. https://example.com; press Return to apply.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .disabled(!store.settings.apiEnabled)
             }
 
             Section("Pinned items") {
@@ -98,7 +143,32 @@ struct SettingsView: View {
         .frame(width: 440)
         .onAppear {
             launchEnabled = LaunchAtLogin.isEnabled
+            originsText = store.settings.apiAllowedOrigins.joined(separator: ", ")
         }
+        .onDisappear(perform: applyOrigins)
+    }
+
+    private func addIgnoredApp() {
+        let appID = newIgnoredApp.trimmingCharacters(in: .whitespaces)
+        guard !appID.isEmpty, !store.settings.micIgnoredApps.contains(appID) else { return }
+        store.settings.micIgnoredApps.append(appID)
+        newIgnoredApp = ""
+    }
+
+    private func applyOrigins() {
+        let origins = originsText
+            .split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        if origins != store.settings.apiAllowedOrigins { store.settings.apiAllowedOrigins = origins }
+        originsText = origins.joined(separator: ", ")
+    }
+
+    private func copyToken() {
+        guard let token = APIToken.load() else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(token, forType: .string)
+        tokenCopied = true
     }
 
     private var launchBinding: Binding<Bool> {
@@ -150,6 +220,36 @@ private struct PinnedRow: View {
             }
             .buttonStyle(.borderless)
             .help("Unpin")
+        }
+    }
+}
+
+/// One app of a list setting: icon, name and id, plus a remove button.
+private struct AppRow: View {
+    let appID: AppID
+    let help: String
+    let onRemove: () -> Void
+
+    var body: some View {
+        let display = AppDisplay.resolve(appID)
+        HStack(spacing: 8) {
+            Image(nsImage: display.icon)
+                .resizable()
+                .interpolation(.high)
+                .frame(width: 18, height: 18)
+            Text(display.name).lineLimit(1)
+            Text(appID)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Spacer(minLength: 8)
+            Button(action: onRemove) {
+                Image(systemName: "minus.circle.fill")
+                    .foregroundStyle(.red)
+            }
+            .buttonStyle(.borderless)
+            .help(help)
         }
     }
 }

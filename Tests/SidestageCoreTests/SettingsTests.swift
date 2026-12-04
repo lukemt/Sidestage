@@ -27,7 +27,34 @@ import Testing
         #expect(s.showLooseWindows)
         #expect(s.looseWindowsPosition == .top)
         #expect(!s.launchAtLogin)
+        #expect(s.detectCalls)
+        #expect(s.micIgnoredApps.isEmpty)
+        #expect(s.apiEnabled)
+        #expect(s.apiPort == 47600)
+        #expect(s.apiAllowedOrigins.isEmpty)
         #expect(s.pinnedRanks.isEmpty)
+    }
+
+    @Test func statusSettingsRoundTripClampAndFallBack() throws {
+        var s = SidestageSettings(
+            detectCalls: false, micIgnoredApps: ["us.zoom.xos"], apiEnabled: false, apiPort: 50000,
+            apiAllowedOrigins: ["https://village.example"])
+        let data = try JSONEncoder().encode(s)
+        #expect(try JSONDecoder().decode(SidestageSettings.self, from: data) == s)
+        #expect(s.effectiveAPIPort == 50000)
+        s.apiPort = 80
+        #expect(s.effectiveAPIPort == 47600)
+        s.apiPort = 70000
+        #expect(s.effectiveAPIPort == 47600)
+        s.apiPort = 1024
+        #expect(s.effectiveAPIPort == 1024)
+        // Settings written before these fields existed.
+        let old = try decode(#"{"maxRecent":5,"showLooseWindows":false}"#)
+        #expect(old.maxRecent == 5 && old.detectCalls && old.apiEnabled && old.apiPort == 47600)
+        #expect(old.micIgnoredApps.isEmpty && old.apiAllowedOrigins.isEmpty)
+        let bad = try decode(#"{"apiPort":"high","micIgnoredApps":"Discord","detectCalls":1,"apiAllowedOrigins":[3]}"#)
+        #expect(bad.apiPort == 47600 && bad.micIgnoredApps.isEmpty)
+        #expect(bad.detectCalls && bad.apiAllowedOrigins.isEmpty)
     }
 
 
@@ -71,7 +98,8 @@ import Testing
             activeStage: [1])
         var engine = StripEngine()
         let out = engine.update(snapshot: s, settings: .default)
-        #expect(out.strip.isEmpty)
+        // Rule 13: the full-screen window's own item.
+        #expect(out.strip.pinned.map(\.id) == ["fullscreen:1"])
         #expect(engine.recency.stamps.isEmpty)
         for item in out.items {
             _ = ClickResolver.resolve(item, snapshot: s, mode: .automatic)
@@ -146,6 +174,8 @@ import Testing
         #expect(SidestageSettings.default.showLooseWindows)
         #expect(SidestageSettings.default.showFullScreenWindows)
         #expect(try !decode(#"{"showFullScreenWindows":false}"#).showFullScreenWindows)
+        #expect(SidestageSettings.default.stripAboveWindows)
+        #expect(try !decode(#"{"stripAboveWindows":false}"#).stripAboveWindows)
         #expect(SidestageSettings.default.looseWindowsPosition == .top)
         let s = SidestageSettings(showLooseWindows: false, looseWindowsPosition: .bottom)
         let data = try JSONEncoder().encode(s)

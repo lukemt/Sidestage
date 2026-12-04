@@ -210,7 +210,7 @@ fileprivate func group(_ ids: [WindowID], active: Bool = false) -> StageGroup {
         #expect(unknownOnly == [group([1]), group([2])])
     }
 
-    @Test func fullScreenSpaceReturnsNothingAndKeepsMemory() {
+    @Test func fullScreenSpaceHasItsWindowActiveAndKeepsMemory() {
         var tracker = StageTracker()
         let windows = [
             window(1, "A", order: 0),
@@ -219,7 +219,7 @@ fileprivate func group(_ ids: [WindowID], active: Bool = false) -> StageGroup {
         let shown = tracker.update(with: snapshot(windows: windows, ax: [[1, 2]]))
         #expect(shown == [group([1, 2])])
 
-        // Full-screen Space: the strip is empty and the user Space windows are still known.
+        // Full-screen Space: its window is the active stage; the user Space windows are still known.
         let fullScreenWindows = windows + [window(9, "F", space: 5, order: 2)]
         let fullScreen = tracker.update(with: snapshot(
             windows: fullScreenWindows,
@@ -227,7 +227,7 @@ fileprivate func group(_ ids: [WindowID], active: Bool = false) -> StageGroup {
             space: 5,
             fullScreen: true
         ))
-        #expect(fullScreen.isEmpty)
+        #expect(fullScreen == [group([9], active: true)])
         #expect(tracker.rememberedWindowCount == 2)
 
         // Back on the user Space with no AX information: the remembered grouping returns.
@@ -394,5 +394,42 @@ fileprivate func group(_ ids: [WindowID], active: Bool = false) -> StageGroup {
         let fine = SystemSnapshot(currentSpaceID: 1, windows: windows, axStages: [[3]], activeStage: [1, 2])
         #expect(!tracker.mergesRememberedStages(fine))
         #expect(StageTracker().rememberedStages(for: blob) == nil)
+    }
+
+    // MARK: Rule 3a: Stage Manager off
+
+    @Test func rule3aWithoutStageManagerEachAppIsOneGroupAndMemoryStays() {
+        var tracker = StageTracker()
+        let windows = [
+            window(1, "A", order: 0), window(2, "A", order: 2),
+            window(3, "B", order: 1), window(4, "C", order: 3),
+            window(5, "C", order: 4, minimized: true),
+        ]
+        // Stage Manager on: stage [1,3] active, [2] parked, 4 never seen (own group).
+        _ = tracker.update(with: snapshot(windows: windows, ax: [[2]], active: [1, 3]))
+
+        // Off: one group per app, the frontmost app's group active, minimized windows left out.
+        var off = snapshot(windows: windows, active: [1, 2])
+        off.stageManagerEnabled = false
+        #expect(tracker.update(with: off) == [group([1, 2], active: true), group([3]), group([4])])
+        #expect(!tracker.mergesRememberedStages(off))
+
+        // On again, with only stage [4] reported: the others keep the stages from before.
+        let on = snapshot(windows: windows, active: [4])
+        let result = tracker.update(with: on)
+        #expect(Set(result) == [group([4], active: true), group([1, 3]), group([2])])
+    }
+
+    @Test func rule3aWithoutStageManagerNoStagesElsewhere() {
+        var tracker = StageTracker()
+        let windows = [
+            window(1, "A", order: 0), window(2, "B", order: 1),
+            window(3, "A", space: otherSpace, order: 0), window(4, "B", space: otherSpace, order: 1),
+        ]
+        _ = tracker.update(with: snapshot(windows: windows, active: [3, 4], space: otherSpace))
+        var back = snapshot(windows: windows, active: [1, 2])
+        #expect(tracker.rememberedStagesElsewhere(in: back) == [[3, 4]])
+        back.stageManagerEnabled = false
+        #expect(tracker.rememberedStagesElsewhere(in: back).isEmpty)
     }
 }

@@ -8,6 +8,7 @@ let package = Package(
         .library(name: "SidestageCore", targets: ["SidestageCore"]),
         .library(name: "SidestageSystem", targets: ["SidestageSystem"]),
         .executable(name: "Sidestage", targets: ["Sidestage"]),
+        .executable(name: "sidestage-discord", targets: ["SidestageDiscord"]),
     ],
     targets: [
         .target(
@@ -21,6 +22,8 @@ let package = Package(
             linkerSettings: [
                 .linkedFramework("AppKit"),
                 .linkedFramework("ApplicationServices"),
+                .linkedFramework("CoreAudio"),
+                .linkedFramework("Network"),
             ]
         ),
         .executableTarget(
@@ -32,6 +35,21 @@ let package = Package(
                 .linkedFramework("SwiftUI"),
                 .linkedFramework("ServiceManagement"),
             ]
+        ),
+        // The Discord helper: a separate program that only speaks Sidestage's HTTP API.
+        .target(
+            name: "SidestageDiscordKit",
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+        .executableTarget(
+            name: "SidestageDiscord",
+            dependencies: ["SidestageDiscordKit"],
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+        .testTarget(
+            name: "SidestageDiscordKitTests",
+            dependencies: ["SidestageDiscordKit"],
+            swiftSettings: [.swiftLanguageMode(.v5)]
         ),
         .testTarget(
             name: "SidestageCoreTests",

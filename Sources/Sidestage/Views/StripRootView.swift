@@ -1,7 +1,36 @@
 import SwiftUI
 
-/// The strip: optional Accessibility warning, pinned items (one group per Space), recent items,
-/// with a gap between sections.
+/// One row of the strip column: an item or a section gap.
+enum StripRow: Identifiable, Equatable {
+    case item(StripItemViewModel)
+    /// A section gap with its own stable id.
+    case gap(String)
+
+    var id: String {
+        switch self {
+        case .item(let item): item.id
+        case .gap(let id): id
+        }
+    }
+
+    /// Live section, gap, pinned groups (a gap before each further group), gap, recent part
+    /// (rules 9, 10a, 20). One flat list, so an item that changes section keeps its identity
+    /// and slides to its new place instead of fading out and in.
+    static func rows(live: [StripItemViewModel], pinned: [StripItemViewModel], recent: [StripItemViewModel]) -> [StripRow] {
+        var rows: [StripRow] = live.map { .item($0) }
+        if !live.isEmpty && !(pinned.isEmpty && recent.isEmpty) { rows.append(.gap("gap.live")) }
+        for item in pinned {
+            if item.startsGroup { rows.append(.gap("gap." + item.id)) }
+            rows.append(.item(item))
+        }
+        if !pinned.isEmpty && !recent.isEmpty { rows.append(.gap("gap.recent")) }
+        rows += recent.map { .item($0) }
+        return rows
+    }
+}
+
+/// The strip: optional Accessibility warning, live section, pinned items (one group per Space),
+/// recent items, with a gap between sections.
 /// Sized by its ideal height; the panel controller reads `fittingSize`.
 struct StripRootView: View {
     let state: StripViewState
@@ -16,9 +45,7 @@ struct StripRootView: View {
 
     /// Ids of everything in the strip, plus a marker for the warning: changes here animate the layout.
     private var layoutKey: [String] {
-        state.pinned.map(\.id)
-            + state.recent.map(\.id)
-            + state.pinned.filter(\.startsGroup).map { "gap." + $0.id }
+        rows.map(\.id)
             + state.loose.map(\.id)
             + (state.showsPermissionWarning ? ["sidestage.warning"] : [])
             + ["loose.top:\(state.looseAtTop)"]
@@ -27,7 +54,11 @@ struct StripRootView: View {
 
     /// Ids of the active items: changes here animate the highlight.
     private var activeKey: [String] {
-        (state.pinned + state.recent).filter { $0.isActive }.map(\.id)
+        (state.live + state.pinned + state.recent).filter { $0.isActive }.map(\.id)
+    }
+
+    private var rows: [StripRow] {
+        StripRow.rows(live: state.live, pinned: state.pinned, recent: state.recent)
     }
 
     /// The gap between two sections, with the optional thin line centred in it.
@@ -72,45 +103,66 @@ struct StripRootView: View {
         }
     }
 
+    @ViewBuilder private var stripMenu: some View {
+        Button("Settings…") { state.handler?.openSettings() }
+        Button("Quit Sidestage") { state.handler?.quit() }
+    }
+
     var body: some View {
+        ZStack(alignment: .leading) {
+            if state.isCollapsed {
+                // Hidden: only the handle stays, at the screen edge, to bring the strip back.
+                HideHandleView(collapsed: true, iconSize: state.iconSize) {
+                    state.handler?.toggleHidden()
+                }
+                .opacity(state.stripIsEmpty ? 0 : 1)
+                .contextMenu { stripMenu }
+                .transition(.opacity)
+            } else {
+                strip
+                    .transition(.move(edge: .leading).combined(with: .opacity))
+            }
+        }
+        // The outermost flexible frame makes the named space coincide with the hosting view
+        // bounds, even when the panel is temporarily taller than the content.
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .coordinateSpace(.named(StripLayout.coordinateSpaceName))
+        .animation(.spring(response: 0.35, dampingFraction: 0.82), value: layoutKey)
+        // Also moves the neighbours of the active item when it needs room for its highlight.
+        .animation(.easeInOut(duration: 0.22), value: activeKey)
+        .animation(.easeInOut(duration: 0.25), value: state.isCollapsed)
+    }
+
+    private var strip: some View {
         let iconSize = state.iconSize
-        VStack(spacing: StripLayout.cellSpacing(iconGap: state.itemSpacing)) {
+        return VStack(spacing: StripLayout.cellSpacing(iconGap: state.itemSpacing)) {
             if state.showsPermissionWarning {
                 PermissionWarningView(iconSize: iconSize, handler: state.handler)
                     .transition(itemTransition)
             }
-            ForEach(state.pinned) { item in
-                if item.startsGroup {
-                    sectionGap.id("gap." + item.id)
+            ForEach(rows) { row in
+                switch row {
+                case .gap:
+                    sectionGap
+                case .item(let item):
+                    StripItemView(
+                        model: item, iconSize: iconSize, handler: state.handler,
+                        iconGap: state.itemSpacing,
+                        otherSpaceOpacity: state.otherSpaceOpacity,
+                        showsSpaceNumber: state.showsSpaceNumbers,
+                        onFrameChange: { [state] id, frame in state.itemFrames[id] = frame })
+                        .transition(itemTransition)
                 }
-                StripItemView(
-                    model: item, iconSize: iconSize, handler: state.handler,
-                    iconGap: state.itemSpacing,
-                    otherSpaceOpacity: state.otherSpaceOpacity,
-                    showsSpaceNumber: state.showsSpaceNumbers)
-                    .transition(itemTransition)
             }
-            if !state.pinned.isEmpty && !state.recent.isEmpty {
-                sectionGap
-            }
-            ForEach(state.recent) { item in
-                StripItemView(
-                    model: item, iconSize: iconSize, handler: state.handler,
-                    iconGap: state.itemSpacing,
-                    otherSpaceOpacity: state.otherSpaceOpacity,
-                    showsSpaceNumber: state.showsSpaceNumbers)
-                    .transition(itemTransition)
-            }
+            // The last row: a small handle that hides the strip.
+            HideHandleView(collapsed: false, iconSize: iconSize) { state.handler?.toggleHidden() }
         }
         .padding(.vertical, StripLayout.contentPadding)
         .frame(width: StripLayout.panelWidth(iconSize: iconSize))
         .background(StripBackgroundView(style: state.background))
         // Nothing to show (an empty Space with other Spaces hidden): no empty pill either.
         .opacity(state.stripIsEmpty ? 0 : 1)
-        .contextMenu {
-            Button("Settings…") { state.handler?.openSettings() }
-            Button("Quit Sidestage") { state.handler?.quit() }
-        }
+        .contextMenu { stripMenu }
         // The loose windows hang above or below the strip as an overlay, so the strip itself
         // stays centred where it is.
         .overlay(alignment: state.looseAtTop ? .top : .bottom) {
@@ -118,12 +170,47 @@ struct StripRootView: View {
                 .alignmentGuide(.top) { $0.height + looseDistance }
                 .alignmentGuide(.bottom) { _ in -looseDistance }
         }
-        // The outermost flexible frame makes the named space coincide with the hosting view
-        // bounds, even when the panel is temporarily taller than the content.
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .coordinateSpace(.named(StripLayout.coordinateSpaceName))
-        .animation(.spring(response: 0.35, dampingFraction: 0.82), value: layoutKey)
-        // Also moves the neighbours of the active item when it needs room for its highlight.
-        .animation(.easeInOut(duration: 0.22), value: activeKey)
+    }
+}
+
+/// The handle that hides the strip (its last row: a small grey chevron, no tile) or brings it
+/// back (alone at the screen edge: a small glass tab with a chevron, visible on any wallpaper).
+struct HideHandleView: View {
+    let collapsed: Bool
+    let iconSize: Double
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Group {
+            if collapsed { tab } else { chevron }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture(perform: action)
+        .onHover { hovering = $0 }
+        .help(collapsed ? "Show Sidestage on this desktop" : "Hide Sidestage on this desktop")
+        .accessibilityElement()
+        .accessibilityLabel(collapsed ? "Show Sidestage" : "Hide Sidestage")
+        .accessibilityAddTraits(.isButton)
+    }
+
+    private var chevron: some View {
+        Image(systemName: "chevron.left")
+            .font(.system(size: max(9, iconSize * 0.2), weight: .semibold))
+            .foregroundStyle(Color.gray.opacity(hovering ? 1 : 0.6))
+            .frame(width: iconSize, height: max(16, iconSize * 0.36))
+    }
+
+    private var tab: some View {
+        let shape = Capsule(style: .continuous)
+        return Image(systemName: "chevron.right")
+            .font(.system(size: max(10, iconSize * 0.22), weight: .bold))
+            .foregroundStyle(Color.primary.opacity(hovering ? 0.9 : 0.6))
+            .frame(width: max(16, iconSize * 0.34), height: max(44, iconSize * 1.1))
+            .background(shape.fill(.regularMaterial))
+            .overlay(shape.strokeBorder(Color.primary.opacity(0.18), lineWidth: 0.5))
+            .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
+            .scaleEffect(hovering ? 1.08 : 1, anchor: .leading)
+            .animation(.easeOut(duration: 0.15), value: hovering)
     }
 }

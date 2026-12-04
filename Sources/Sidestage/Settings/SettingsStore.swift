@@ -21,10 +21,19 @@ final class SettingsStore {
             guard settings != oldValue else { return }
             if !isReadOnly { save() }
             onChange?(settings)
+            for observer in observers { observer(settings) }
         }
     }
 
+    /// The strip model's hook (one closure). Further listeners use `addObserver`.
     @ObservationIgnored var onChange: ((SidestageSettings) -> Void)?
+    @ObservationIgnored private var observers: [(SidestageSettings) -> Void] = []
+
+    /// Adds a listener called after `onChange` on every change. Listeners live as long as the
+    /// store; capture weakly.
+    func addObserver(_ observer: @escaping (SidestageSettings) -> Void) {
+        observers.append(observer)
+    }
 
     init(fileURL: URL = SettingsStore.defaultFileURL, readOnly: Bool = false, log: Log = .shared) {
         self.log = log

@@ -51,7 +51,9 @@ public final class SystemStageReader: StageReader {
         return stages
     }
 
-    public func activeStage(currentSpaceWindows: [WindowInfo], parked: [[WindowID]]) -> [WindowID] {
+    public func activeStage(
+        currentSpaceWindows: [WindowInfo], parked: [[WindowID]], stageManagerEnabled: Bool = true
+    ) -> [WindowID] {
         var onScreen = Set<WindowID>()
         let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
         if let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] {
@@ -65,7 +67,10 @@ public final class SystemStageReader: StageReader {
         }
         var degraded: AppID?
         var degradedMode = false
-        if !AX.isTrusted, parked.isEmpty {
+        // Without Stage Manager every window is on screen and none is parked: the frontmost app
+        // stands for the active stage (rule 3a). Without Accessibility the same restriction
+        // avoids one giant merged item.
+        if !stageManagerEnabled || (!AX.isTrusted && parked.isEmpty) {
             degradedMode = true
             if let front = NSWorkspace.shared.frontmostApplication, AppIdentity.isEligible(front) {
                 degraded = AppIdentity.appID(for: front)

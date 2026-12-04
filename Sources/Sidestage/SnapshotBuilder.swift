@@ -20,25 +20,31 @@ struct SnapshotBuilder {
         let windows = inventory.allWindows()
         let front = frontOrder.frontToBackAppIDs()
         let order = inventory.spaceOrder()
+        // Rule 3a: without Stage Manager there are no stages to read.
+        let stageManager = stageReader.isStageManagerEnabled ?? true
         guard let space else {
             return SystemSnapshot(
-                currentSpaceID: 0, windows: windows, appFrontOrder: front, spaceOrder: order)
+                currentSpaceID: 0, windows: windows, appFrontOrder: front, spaceOrder: order,
+                stageManagerEnabled: stageManager)
         }
         if space.kind == .fullscreen {
             return SystemSnapshot(
                 currentSpaceID: space.id, currentSpaceIsFullScreen: true,
-                windows: windows, appFrontOrder: front, spaceOrder: order)
+                windows: windows, appFrontOrder: front, spaceOrder: order,
+                stageManagerEnabled: stageManager)
         }
         let current = windows.filter { $0.spaceID == space.id }
-        let parked = stageReader.parkedStages()
-        let active = stageReader.activeStage(currentSpaceWindows: current, parked: parked)
+        let parked = stageManager ? stageReader.parkedStages() : []
+        let active = stageReader.activeStage(
+            currentSpaceWindows: current, parked: parked, stageManagerEnabled: stageManager)
         let appOf = Dictionary(windows.map { ($0.id, $0.appID) }, uniquingKeysWith: { first, _ in first })
         let stages = Self.appPilesAreSeparateWindows
             ? Self.splittingAppPiles(parked, appOf: appOf) : parked
         return SystemSnapshot(
             currentSpaceID: space.id, currentSpaceIsFullScreen: false, windows: windows,
             axStages: stages, activeStage: active, appFrontOrder: front,
-            spaceOrder: order, looseWindows: inventory.looseWindows())
+            spaceOrder: order, looseWindows: inventory.looseWindows(),
+            stageManagerEnabled: stageManager)
     }
 
     /// Stage Manager's "Show windows from an application: One at a Time"

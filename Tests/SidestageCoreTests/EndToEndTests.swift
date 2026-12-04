@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import SidestageCore
 
@@ -22,8 +23,10 @@ private struct Pipeline {
     }
     var recency: RecencyTracker { engine.recency }
 
-    mutating func run(_ s: SystemSnapshot) -> (items: [AppGroupItem], strip: Strip) {
-        let o = engine.update(snapshot: s, settings: settings)
+    mutating func run(
+        _ s: SystemSnapshot, statuses: [AppID: AppStatus] = [:]
+    ) -> (items: [AppGroupItem], strip: Strip) {
+        let o = engine.update(snapshot: s, settings: settings, statuses: statuses)
         return (o.items, o.strip)
     }
 }
@@ -187,11 +190,16 @@ private func keys(_ section: [StripItem]) -> [ItemKey] { section.compactMap { $0
         p.settings.showOtherSpaces = true
         #expect(keys(p.run(s).strip.recent) == [ItemKey(chrome)])
 
-        // On the full-screen Space itself the strip is empty (rule 13).
+        // On the full-screen Space itself (rule 13): its own item, the desktop's apps dimmed.
         var there = s
         there.currentSpaceID = 5
         there.currentSpaceIsFullScreen = true
-        #expect(p.run(there).strip.isEmpty)
+        let fs = p.run(there).strip
+        #expect(fs.pinned.map(\.id) == ["fullscreen:3"])
+        #expect(keys(fs.recent) == [ItemKey(chrome)])
+        #expect(fs.recent[0].appGroup?.elsewhereWindowIDs == [1])
+        // Nothing is stamped while there.
+        #expect(p.recency.stamps[ItemKey(xcode)] == nil)
     }
 
     @Test func fullScreenSettingOffKeepsTheOldRules() {
@@ -213,5 +221,61 @@ private func keys(_ section: [StripItem]) -> [ItemKey] { section.compactMap { $0
             Issue.record("expected the window list")
             return
         }
+    }
+
+    // Rules 19-22.
+    private func call(start: TimeInterval = 0, _ prominence: StatusProminence = .top) -> AppStatus {
+        AppStatus(state: "call", prominence: prominence, startedAt: Date(timeIntervalSinceReferenceDate: start))
+    }
+
+    @Test func statusOnlyRerunKeepsRecencyAndStageMemory() {
+        var p = Pipeline()
+        let w = [win(1, chrome, order: 0), win(2, notes, order: 1), win(3, outlook, order: 2), win(4, xcode, order: 3)]
+        // Outlook+Xcode overflowed out of AX after the first reading; only memory keeps them together.
+        _ = p.run(SystemSnapshot(currentSpaceID: space, windows: w, axStages: [[2], [3, 4]], activeStage: [3, 4]))
+        let s = SystemSnapshot(currentSpaceID: space, windows: w, axStages: [[2]], activeStage: [1])
+        let before = p.run(s)
+        let recency = p.recency
+        let stages = p.engine.tracker.rememberedStages(for: s)
+
+        var book = StatusBook()
+        book.set(call(), for: outlook, source: .mic)
+        let during = p.run(s, statuses: book.resolved())
+        #expect(keys(during.strip.live) == [ItemKey(appIDs: [outlook, xcode])])
+        #expect(!keys(during.strip.recent).contains(ItemKey(appIDs: [outlook, xcode])))
+        #expect(during.items == before.items)
+        #expect(p.recency == recency)
+
+        book.clear(app: outlook, source: .mic)
+        let after = p.run(s, statuses: book.resolved())
+        #expect(after.strip == before.strip)
+        #expect(after.items == before.items)
+        #expect(p.recency == recency)
+        #expect(p.engine.tracker.rememberedStages(for: s)?.active == stages?.active)
+        #expect(p.engine.tracker.rememberedStages(for: s)?.parked == stages?.parked)
+        #expect(keys(after.strip.recent) == [ItemKey(chrome), ItemKey(appIDs: [outlook, xcode]), ItemKey(notes)])
+    }
+
+    @Test func callOnAnotherDesktopIsLiveWithOtherSpacesOff() {
+        var p = Pipeline()
+        p.settings.showOtherSpaces = false
+        p.settings.maxRecent = 1
+        let discord = "com.hnc.Discord"
+        let s = SystemSnapshot(
+            currentSpaceID: space,
+            windows: [win(1, chrome, order: 0), win(2, notes, order: 1), win(3, discord, order: 0, space: 2)],
+            axStages: [[2]], activeStage: [1])
+        let r = p.run(s, statuses: [discord: call(), "com.tlphn.Telephone": call(start: 5)])
+        #expect(r.strip.live.map(\.id) == ["app:" + discord, "status:com.tlphn.Telephone"])
+        let item = r.strip.live[0].appGroup!
+        #expect(item.stages.isEmpty)
+        #expect(ClickResolver.resolve(item, snapshot: s, mode: .automatic) == .activateWindow(3))
+        #expect(keys(r.strip.recent) == [ItemKey(chrome)])
+
+        // On a full-screen Space the call stays live (rule 13).
+        var there = s
+        there.currentSpaceID = 9
+        there.currentSpaceIsFullScreen = true
+        #expect(p.run(there, statuses: [discord: call()]).strip.live.map(\.id) == ["app:" + discord])
     }
 }

@@ -65,7 +65,20 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
     public var looseWindowsPosition: LooseWindowsPosition
     /// Rule 18: show each full-screen window as an item of its own.
     public var showFullScreenWindows: Bool
+    /// The strip floats above app windows (on) or sits just above the desktop, beneath every
+    /// window (off). Without Stage Manager windows would cover it otherwise.
+    public var stripAboveWindows: Bool
     public var launchAtLogin: Bool
+    /// Rule 25: an app holding the microphone gets a `call` status.
+    public var detectCalls: Bool
+    /// Rule 25: apps the microphone detector leaves alone.
+    public var micIgnoredApps: [AppID]
+    /// Listen for statuses and announcements on the local HTTP API.
+    public var apiEnabled: Bool
+    /// Port of the local HTTP API on 127.0.0.1; read through `effectiveAPIPort`.
+    public var apiPort: Int
+    /// Values of the `Origin` header the API accepts (browser callers); empty = none.
+    public var apiAllowedOrigins: [String]
     /// Pinned item ranks; wrap in `RankStore(ranks:)` to read or edit the pinned order.
     public var pinnedRanks: [PinnedRank]
 
@@ -77,6 +90,8 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
     public static let sectionSpacingRange: ClosedRange<Double> = 0...32
     public static let defaultOtherSpaceOpacity: Double = 0.75
     public static let otherSpaceOpacityRange: ClosedRange<Double> = 0.2...1
+    public static let defaultAPIPort = 47600
+    public static let apiPortRange: ClosedRange<Int> = 1024...65535
 
     public init(
         maxRecent: Int = SidestageSettings.defaultMaxRecent,
@@ -92,7 +107,13 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         showLooseWindows: Bool = true,
         looseWindowsPosition: LooseWindowsPosition = .top,
         showFullScreenWindows: Bool = true,
+        stripAboveWindows: Bool = true,
         launchAtLogin: Bool = false,
+        detectCalls: Bool = true,
+        micIgnoredApps: [AppID] = [],
+        apiEnabled: Bool = true,
+        apiPort: Int = SidestageSettings.defaultAPIPort,
+        apiAllowedOrigins: [String] = [],
         pinnedRanks: [PinnedRank] = []
     ) {
         self.maxRecent = maxRecent
@@ -108,7 +129,13 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         self.showLooseWindows = showLooseWindows
         self.looseWindowsPosition = looseWindowsPosition
         self.showFullScreenWindows = showFullScreenWindows
+        self.stripAboveWindows = stripAboveWindows
         self.launchAtLogin = launchAtLogin
+        self.detectCalls = detectCalls
+        self.micIgnoredApps = micIgnoredApps
+        self.apiEnabled = apiEnabled
+        self.apiPort = apiPort
+        self.apiAllowedOrigins = apiAllowedOrigins
         self.pinnedRanks = pinnedRanks
     }
 
@@ -138,10 +165,16 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         return min(max(otherSpaceOpacity, range.lowerBound), range.upperBound)
     }
 
+    /// `apiPort` when it lies in `apiPortRange`, else the default port.
+    public var effectiveAPIPort: Int {
+        SidestageSettings.apiPortRange.contains(apiPort) ? apiPort : SidestageSettings.defaultAPIPort
+    }
+
     private enum CodingKeys: String, CodingKey {
         case maxRecent, showOtherSpaces, multiWindowClick, iconSize, background,
             itemSpacing, sectionSpacing, showSectionDivider, otherSpaceOpacity, showSpaceNumbers,
-            showLooseWindows, looseWindowsPosition, showFullScreenWindows, launchAtLogin, pinnedRanks
+            showLooseWindows, looseWindowsPosition, showFullScreenWindows, stripAboveWindows, launchAtLogin,
+            detectCalls, micIgnoredApps, apiEnabled, apiPort, apiAllowedOrigins, pinnedRanks
     }
 
     public init(from decoder: any Decoder) throws {
@@ -175,8 +208,17 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         showFullScreenWindows =
             (try? c.decodeIfPresent(Bool.self, forKey: .showFullScreenWindows))
             ?? d.showFullScreenWindows
+        stripAboveWindows =
+            (try? c.decodeIfPresent(Bool.self, forKey: .stripAboveWindows)) ?? d.stripAboveWindows
         launchAtLogin =
             (try? c.decodeIfPresent(Bool.self, forKey: .launchAtLogin)) ?? d.launchAtLogin
+        detectCalls = (try? c.decodeIfPresent(Bool.self, forKey: .detectCalls)) ?? d.detectCalls
+        micIgnoredApps = (try? c.decodeIfPresent([AppID].self, forKey: .micIgnoredApps)) ?? d.micIgnoredApps
+        apiEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .apiEnabled)) ?? d.apiEnabled
+        apiPort = (try? c.decodeIfPresent(Int.self, forKey: .apiPort)) ?? d.apiPort
+        apiAllowedOrigins =
+            (try? c.decodeIfPresent([String].self, forKey: .apiAllowedOrigins))
+            ?? d.apiAllowedOrigins
         let lossy = (try? c.decodeIfPresent([LossyPinnedRank].self, forKey: .pinnedRanks)) ?? []
         pinnedRanks = RankStore(ranks: lossy.compactMap(\.value)).ranks
     }
@@ -203,7 +245,13 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         try c.encode(showLooseWindows, forKey: .showLooseWindows)
         try c.encode(looseWindowsPosition, forKey: .looseWindowsPosition)
         try c.encode(showFullScreenWindows, forKey: .showFullScreenWindows)
+        try c.encode(stripAboveWindows, forKey: .stripAboveWindows)
         try c.encode(launchAtLogin, forKey: .launchAtLogin)
+        try c.encode(detectCalls, forKey: .detectCalls)
+        try c.encode(micIgnoredApps, forKey: .micIgnoredApps)
+        try c.encode(apiEnabled, forKey: .apiEnabled)
+        try c.encode(apiPort, forKey: .apiPort)
+        try c.encode(apiAllowedOrigins, forKey: .apiAllowedOrigins)
         try c.encode(pinnedRanks, forKey: .pinnedRanks)
     }
 }

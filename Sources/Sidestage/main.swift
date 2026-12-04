@@ -1,6 +1,12 @@
 import AppKit
 import SidestageSystem
 
+// `Sidestage status …` / `Sidestage announce …`: talk to the running app's local API.
+if let command = CommandLine.arguments.dropFirst().first, command == "status" || command == "announce" {
+    let code = MainActor.assumeIsolated { StatusCommand.run(Array(CommandLine.arguments.dropFirst())) }
+    exit(code)
+}
+
 if CommandLine.arguments.contains("--dump") {
     let code = MainActor.assumeIsolated { DumpCommand.run() }
     exit(code)

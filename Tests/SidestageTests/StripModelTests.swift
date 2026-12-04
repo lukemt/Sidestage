@@ -21,8 +21,11 @@ import Testing
     var parked: [[WindowID]] = []
     var active: [WindowID] = []
     var calls = 0
+    var isStageManagerEnabled: Bool? = true
     func parkedStages() -> [[WindowID]] { calls += 1; return parked }
-    func activeStage(currentSpaceWindows: [WindowInfo], parked: [[WindowID]]) -> [WindowID] { active }
+    func activeStage(
+        currentSpaceWindows: [WindowInfo], parked: [[WindowID]], stageManagerEnabled: Bool
+    ) -> [WindowID] { active }
 }
 
 @MainActor private final class FakeFront: FrontOrderSource {
@@ -68,16 +71,19 @@ import Testing
 
     final class Counter { var n = 0 }
 
-    init(mode: MultiWindowClick = .automatic) {
+    init(mode: MultiWindowClick = .automatic, statusCenter: StatusCenter? = nil) {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         settings = SettingsStore(fileURL: dir.appendingPathComponent("settings.json"))
         settings.settings.multiWindowClick = mode
         let services = StripServices(
             inventory: inventory, stageReader: reader, frontOrder: front,
             activator: activator, expose: expose, events: events)
+        // Statuses never see the user's Looks folder.
         model = StripModel(
             services: services, settings: settings, icons: FakeIcons(),
-            log: Log(fileURL: dir.appendingPathComponent("log.txt")))
+            log: Log(fileURL: dir.appendingPathComponent("log.txt")),
+            statusCenter: statusCenter,
+            looks: StatusLookResolver(overridesRoot: dir.appendingPathComponent("Looks")))
         // Never consult the real screen: Mission Control may be open while tests run.
         model.overviewIsShowing = { false }
         let counter = changes
@@ -196,7 +202,10 @@ struct StripModelTests {
         rig.twoStages()
         rig.events.handler?(.windowsChanged)
         // Published only once two samples 150 ms apart agree (see StripModel "Settling").
-        try await Task.sleep(for: .milliseconds(700))
+        // Waits for the result instead of a fixed time: under load the main actor runs late.
+        for _ in 0..<60 where (rig.model.state.pinned + rig.model.state.recent).count != 2 {
+            try await Task.sleep(for: .milliseconds(50))
+        }
         #expect((rig.model.state.pinned + rig.model.state.recent).count == 2)
         rig.model.stop()
     }
@@ -309,12 +318,81 @@ struct StripModelTests {
         rig.model.stop()
     }
 
-    @Test func fullScreenYieldsEmptyState() {
+    @Test func withoutStageManagerEachAppIsAnItemAtOnce() async throws {
+        let rig = Rig()
+        rig.settings.settings.showOtherSpaces = false
+        // Stage Manager on: stage A+B active, A's second window and C parked.
+        rig.inventory.windows = [
+            rig.win(1, "A", order: 0), rig.win(2, "B", order: 1),
+            rig.win(3, "C", order: 2), rig.win(4, "A", order: 3),
+        ]
+        rig.reader.active = [1, 2]
+        rig.reader.parked = [[3], [4]]
+        rig.model.start()
+        let keys = { (rig.model.state.pinned + rig.model.state.recent).map(\.key.rawValue).sorted() }
+        #expect(keys() == ["A", "A+B", "C"])
+
+        // Off: no parked stages read, every app one item, the frontmost app's item active —
+        // published without waiting for the settle timeout although A's windows were in two stages.
+        rig.reader.isStageManagerEnabled = false
+        rig.reader.active = [1, 4]
+        let calls = rig.reader.calls
+        let started = Date()
+        rig.events.handler?(.windowsChanged)
+        for _ in 0..<40 where keys() != ["A", "B", "C"] {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        #expect(keys() == ["A", "B", "C"])
+        #expect(Date().timeIntervalSince(started) < 2)
+        #expect((rig.model.state.pinned + rig.model.state.recent).first { $0.isActive }?.key.rawValue == "A")
+        #expect(rig.reader.calls == calls)
+
+        // A Space switch while off shows the fresh reading, not remembered stages.
+        rig.inventory.windows += [rig.win(7, "D", order: 0, space: 2), rig.win(8, "E", order: 1, space: 2)]
+        rig.inventory.space = SpaceInfo(id: 2, kind: .user)
+        rig.reader.active = [7]
+        rig.events.handler?(.activeSpaceChanged)
+        #expect(keys() == ["D", "E"])
+        rig.model.stop()
+    }
+
+    @Test func hidingIsPerDesktop() {
         let rig = Rig()
         rig.twoStages()
+        rig.inventory.windows.append(rig.win(7, "C", order: 0, space: 2))
+        rig.model.refresh()
+        #expect(!rig.model.state.isCollapsed)
+        rig.model.toggleHidden()
+        #expect(rig.model.state.isCollapsed)
+
+        // Another desktop: the strip is there.
+        rig.inventory.space = SpaceInfo(id: 2, kind: .user)
+        rig.reader.active = [7]
+        rig.reader.parked = []
+        rig.model.refresh()
+        #expect(!rig.model.state.isCollapsed)
+
+        // Back: still hidden there, until the tab is clicked.
+        rig.twoStages()
+        rig.inventory.windows.append(rig.win(7, "C", order: 0, space: 2))
+        rig.inventory.space = SpaceInfo(id: 1, kind: .user)
+        rig.model.refresh()
+        #expect(rig.model.state.isCollapsed)
+        rig.model.toggleHidden()
+        #expect(!rig.model.state.isCollapsed)
+    }
+
+    @Test func fullScreenShowsItsWindowActiveAndTheDesktopDimmed() {
+        let rig = Rig()
+        rig.twoStages()
+        rig.inventory.windows.append(
+            WindowInfo(id: 9, appID: "F", appName: "F", spaceID: 9, spaceKind: .fullscreen, order: 0))
         rig.inventory.space = SpaceInfo(id: 9, kind: .fullscreen)
         rig.model.refresh()
-        #expect(rig.model.state.isEmpty)
+        let all = rig.model.state.pinned + rig.model.state.recent
+        #expect(all.filter(\.isActive).map(\.id) == ["fullscreen:9"])
+        #expect(Set(rig.model.state.recent.map(\.key)) == [ItemKey("A"), ItemKey("B")])
+        #expect(rig.model.state.recent.allSatisfy { !$0.isActive })
     }
 
     @Test func builderSkipsStageReaderOnFullScreen() {
@@ -480,6 +558,105 @@ struct StripModelTests {
         rig.model.refresh(force: true)
         #expect(rig.model.state.pinned.map(\.id) == ["app:A", "app:C"])
         #expect(rig.model.state.pinned.first?.hasMultiWindowLook == true)
+        rig.model.stop()
+    }
+
+    // MARK: Statuses (rules 19-24)
+
+    private func call(_ prominence: StatusProminence = .normal, state: String = "call", open: String? = nil) -> AppStatus {
+        AppStatus(state: state, prominence: prominence, open: open, startedAt: Date())
+    }
+
+    @Test func statusChangeRedrawsWithoutReadingTheSystem() {
+        let rig = Rig()
+        rig.twoStages()
+        rig.model.refresh()
+        let reads = rig.reader.calls
+        let changes = rig.changes.n
+        rig.model.statusCenter.set(call(), for: "B", source: .api)
+        let b = (rig.model.state.pinned + rig.model.state.recent).first { $0.id == "app:B" }
+        #expect(b?.look(at: 0)?.badge == .symbol("mic.fill", .red))
+        #expect(rig.reader.calls == reads)
+        #expect(rig.changes.n == changes + 1)
+        rig.model.statusCenter.clear(app: "B", source: .api)
+        #expect((rig.model.state.pinned + rig.model.state.recent).allSatisfy { $0.looks.isEmpty })
+        #expect(rig.reader.calls == reads)
+    }
+
+    @Test func topStatusMovesTheItemIntoTheLiveSectionAndBack() {
+        let rig = Rig()
+        rig.twoStages()
+        rig.model.refresh()
+        #expect(rig.model.state.recent.map(\.id) == ["app:A", "app:B"])
+        rig.model.statusCenter.set(call(.top), for: "B", source: .mic)
+        #expect(rig.model.state.live.map(\.id) == ["app:B"])
+        #expect(rig.model.state.live.first?.isLive == true)
+        #expect(rig.model.state.recent.map(\.id) == ["app:A"])
+        // Cannot be pinned while live.
+        rig.model.togglePin(itemID: "app:B")
+        #expect(rig.settings.pinnedKeys.isEmpty)
+        rig.model.statusCenter.clear(app: "B", source: .mic)
+        #expect(rig.model.state.live.isEmpty)
+        #expect(rig.model.state.recent.map(\.id) == ["app:A", "app:B"])
+    }
+
+    @Test func expiredStatusesLeaveTheLiveSection() {
+        let clock = ManualClock()
+        let rig = Rig(statusCenter: clock.makeCenter())
+        rig.twoStages()
+        rig.model.refresh()
+        var top = call(.top)
+        top.startedAt = clock.now
+        top.expiresAt = clock.now.addingTimeInterval(30)
+        rig.model.statusCenter.set(top, for: "A", source: .api)
+        #expect(rig.model.state.live.map(\.id) == ["app:A"])
+        clock.advance(31)
+        #expect(rig.model.state.live.isEmpty)
+    }
+
+    @Test func statusItemOpensItsLinkOrTheApp() {
+        let rig = Rig()
+        rig.twoStages()
+        rig.model.refresh()
+        var launched: [AppID] = []
+        var opened: [URL] = []
+        rig.model.launchApp = { launched.append($0) }
+        rig.model.openURL = { opened.append($0) }
+        rig.model.statusCenter.set(call(.keep, state: "attention"), for: "Z", source: .api)
+        #expect(rig.model.state.live.map(\.id) == ["status:Z"])
+        #expect(rig.model.state.live.first?.isStatusItem == true)
+        #expect(rig.model.state.live.first?.look(at: 0)?.badge == .dot(.red))
+        rig.model.click(itemID: "status:Z", anchor: .zero)
+        #expect(launched == ["Z"])
+        #expect(opened.isEmpty)
+
+        rig.model.statusCenter.set(call(.keep, state: "attention", open: "https://example.com/z"), for: "Z", source: .api)
+        rig.model.click(itemID: "status:Z", anchor: .zero)
+        #expect(opened == [URL(string: "https://example.com/z")!])
+        #expect(launched == ["Z"])
+        #expect(rig.activator.activated.isEmpty)
+    }
+
+    @Test func clickClearsAnAnnouncementAndOpensItsLink() async {
+        let rig = Rig()
+        rig.twoStages()
+        rig.model.refresh()
+        var opened: [URL] = []
+        rig.model.openURL = { opened.append($0) }
+        rig.model.statusCenter.set(
+            call(.keep, state: "attention", open: "https://example.com/news"), for: "B", source: .announce)
+        rig.model.click(itemID: "app:B", anchor: .zero)
+        await rig.model.lastActionTask?.value
+        #expect(opened == [URL(string: "https://example.com/news")!])
+        #expect(rig.activator.activated.isEmpty)
+        #expect(rig.model.statusCenter.resolved["B"] == nil)
+
+        // Without a link the click clears the mark and does what it always does.
+        rig.model.statusCenter.set(call(.keep, state: "attention"), for: "B", source: .announce)
+        rig.model.click(itemID: "app:B", anchor: .zero)
+        await rig.model.lastActionTask?.value
+        #expect(rig.model.statusCenter.resolved["B"] == nil)
+        #expect(rig.activator.activated.map(\.0) == [2])
         rig.model.stop()
     }
 }

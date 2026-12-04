@@ -14,6 +14,9 @@ struct StripItemView: View {
     var otherSpaceOpacity: Double = SidestageSettings.defaultOtherSpaceOpacity
     /// Draw the desktop-number badge on such an item.
     var showsSpaceNumber: Bool = true
+    /// Receives the item's frame in `StripLayout.coordinateSpaceName` whenever it changes, and
+    /// nil when the item goes away.
+    var onFrameChange: ((String, CGRect?) -> Void)? = nil
 
     /// Colour fades together with the opacity; at full opacity the item looks like any other.
     private var otherSpaceSaturation: Double {
@@ -42,6 +45,8 @@ struct StripItemView: View {
             iconGroup
                 .saturation(model.elsewhereBadge == nil ? 1 : otherSpaceSaturation)
                 .opacity(model.elsewhereBadge == nil ? 1 : otherSpaceOpacity)
+                // Rule 23: a one-app item carries its look over the whole icon square.
+                .statusLayer(model.icons.count == 1 ? model.look(at: 0) : nil, side: iconSize)
                 .scaleEffect(hovering ? 1.08 : 1)
                 .animation(.easeOut(duration: 0.12), value: hovering)
             if showsSpaceNumber, let badge = model.elsewhereBadge {
@@ -72,7 +77,9 @@ struct StripItemView: View {
             proxy.frame(in: .named(StripLayout.coordinateSpaceName))
         } action: { newFrame in
             anchorFrame = newFrame
+            onFrameChange?(model.id, newFrame)
         }
+        .onDisappear { onFrameChange?(model.id, nil) }
         .onTapGesture {
             handler?.click(itemID: model.id, anchor: anchorFrame)
         }
@@ -81,9 +88,11 @@ struct StripItemView: View {
         .accessibilityLabel(label)
         .accessibilityAddTraits(model.isActive ? [.isButton, .isSelected] : .isButton)
         .contextMenu {
-            if model.fullScreenTitle == nil {
+            if model.fullScreenTitle == nil && !model.isStatusItem {
+                // Rule 20: no pinning or moving while the item is live.
                 Button(model.isPinned ? "Unpin" : "Pin") { handler?.togglePin(itemID: model.id) }
-                if model.isPinned {
+                    .disabled(model.isLive)
+                if model.isPinned && !model.isLive {
                     Button("Move Up") { handler?.moveUp(itemID: model.id) }
                         .disabled(!model.canMoveUp)
                     Button("Move Down") { handler?.moveDown(itemID: model.id) }
@@ -98,6 +107,7 @@ struct StripItemView: View {
 
     private var label: String {
         let names = model.appNames.joined(separator: " + ")
+        if model.isStatusItem { return names + " — no window" }
         if let title = model.fullScreenTitle {
             return (title.isEmpty || title == names ? names : "\(title) — \(names)") + " — full screen"
         }
@@ -138,6 +148,8 @@ struct StripItemView: View {
                 ForEach(Array(icons.enumerated()), id: \.offset) { index, image in
                     iconImage(image, side: glyph)
                         .shadow(color: .black.opacity(0.25), radius: 1, y: 0.5)
+                        // Rule 23: the look belongs to the icon of the app with the status.
+                        .statusLayer(model.look(at: index), side: glyph)
                         .frame(width: iconSize, height: iconSize, alignment: .topLeading)
                         .offset(x: CGFloat(index) * step, y: CGFloat(index) * step)
                         .zIndex(Double(icons.count - index))

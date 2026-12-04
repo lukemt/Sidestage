@@ -34,6 +34,14 @@ final class StripModel: StripActionHandler {
     @ObservationIgnored private let icons: IconProviding
     @ObservationIgnored private let log: Log
     @ObservationIgnored private let builder: SnapshotBuilder
+    /// Rule 19: the app statuses; a change redraws the strip without reading the system.
+    @ObservationIgnored let statusCenter: StatusCenter
+    /// Rule 23: turns statuses into looks; its image cache redraws once an image arrives.
+    @ObservationIgnored let looks: StatusLookResolver
+    /// Test seam: opens a status's or announcement's `open` URL.
+    @ObservationIgnored var openURL: (URL) -> Void = { NSWorkspace.shared.open($0) }
+    /// Test seam: launches or activates an app (a click on a status item without `open`).
+    @ObservationIgnored var launchApp: (AppID) -> Void = StripModel.launchOrActivate
     @ObservationIgnored private var engine = StripEngine()
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     @ObservationIgnored private var lastStripSignature: [StripSig]?
@@ -46,19 +54,27 @@ final class StripModel: StripActionHandler {
     @ObservationIgnored private var crossSpaceOrigin: SpaceID?
     @ObservationIgnored private var spaceChangedAt: Date?
     @ObservationIgnored private var settleDeadline: Date?
+    /// Rule 13a: the Spaces the user hid the strip on.
+    @ObservationIgnored private var hiddenSpaces: Set<SpaceID> = []
 
     private struct StripSig: Equatable {
         var key: ItemKey
         var isActive: Bool
         var multi: Bool
         var pinned: Bool
+        var live = false
     }
 
-    init(services: StripServices, settings: SettingsStore, icons: IconProviding, log: Log = .shared) {
+    init(
+        services: StripServices, settings: SettingsStore, icons: IconProviding, log: Log = .shared,
+        statusCenter: StatusCenter? = nil, looks: StatusLookResolver? = nil
+    ) {
         self.services = services
         self.settings = settings
         self.icons = icons
         self.log = log
+        self.statusCenter = statusCenter ?? StatusCenter(log: log)
+        self.looks = looks ?? StatusLookResolver(cache: StatusImageCache(log: log))
         self.builder = SnapshotBuilder(
             inventory: services.inventory, stageReader: services.stageReader,
             frontOrder: services.frontOrder)
@@ -66,6 +82,8 @@ final class StripModel: StripActionHandler {
         self.strip = .empty
         state.handler = self
         applyAppearance()
+        self.statusCenter.onChange = { [weak self] in self?.reapply() }
+        self.looks.cache.onLoad = { [weak self] in self?.reapply() }
     }
 
     // MARK: Lifecycle
@@ -106,7 +124,8 @@ final class StripModel: StripActionHandler {
         crossSpaceOrigin = nil
         guard snap.currentSpaceID != snapshot?.currentSpaceID else { return }
         spaceChangedAt = Date()
-        if snap.currentSpaceIsFullScreen {
+        // Full-screen Space, or no Stage Manager (rule 3a): the reading is right as it is.
+        if snap.currentSpaceIsFullScreen || !snap.stageManagerEnabled {
             apply(snap)
             return
         }
@@ -128,6 +147,8 @@ final class StripModel: StripActionHandler {
 
     /// A reading that should not be published without confirmation.
     private func isSuspect(_ snap: SystemSnapshot) -> Bool {
+        // Without Stage Manager nothing animates (rule 3a).
+        if !snap.stageManagerEnabled { return false }
         if Self.looksMidSwap(snap, previous: snapshot, knownStages: lastStages) { return true }
         if engine.tracker.mergesRememberedStages(snap) { return true }
         // Just after a Space switch: no parked stages and several apps "active" is the animation.
@@ -243,7 +264,8 @@ final class StripModel: StripActionHandler {
         let key = SettleKey(snap)
         let agrees = key == pendingKey
         pendingKey = key
-        if now < deadline && (!agrees || isSuspect(snap)) {
+        // Without Stage Manager a reading is final at once: there is no animation to sit out.
+        if snap.stageManagerEnabled, now < deadline && (!agrees || isSuspect(snap)) {
             scheduleRefresh(after: Self.settleInterval)
             return
         }
@@ -283,14 +305,28 @@ final class StripModel: StripActionHandler {
         apply(snap)
     }
 
-    private func apply(_ snap: SystemSnapshot) {
+    /// Recomposes the strip from the snapshot already shown, for a change that is not in the
+    /// system (a status, a status image). `refresh` would skip an unchanged snapshot. A settle
+    /// cycle in progress goes on undisturbed.
+    func reapply() {
+        guard let snapshot else { return }
+        apply(snapshot, endsSettling: false)
+    }
+
+    private func apply(_ snap: SystemSnapshot, endsSettling: Bool = true) {
         // Whatever is published ends any settle cycle in progress; a stale deadline would let
         // the next mid-swap sample through.
-        pendingKey = nil
-        settleDeadline = nil
+        if endsSettling {
+            pendingKey = nil
+            settleDeadline = nil
+        }
         let changed = snap != snapshot
+        if let previous = snapshot, previous.stageManagerEnabled != snap.stageManagerEnabled {
+            log.write("STAGEMANAGER enabled=\(snap.stageManagerEnabled)")
+        }
         snapshot = snap
-        let output = engine.update(snapshot: snap, settings: settings.settings)
+        let output = engine.update(
+            snapshot: snap, settings: settings.settings, statuses: statusCenter.resolved)
         strip = output.strip
         itemSnapshot = output.itemSnapshot
         lastStages = output.items.flatMap(\.stages)
@@ -311,12 +347,12 @@ final class StripModel: StripActionHandler {
 
     private func stripSignature() -> [StripSig] {
         var result: [StripSig] = []
-        for (items, pinned) in [(strip.pinned, true), (strip.recent, false)] {
+        for (items, pinned, live) in [(strip.live, false, true), (strip.pinned, true, false), (strip.recent, false, false)] {
             for item in items {
                 if let g = item.appGroup {
-                    result.append(StripSig(key: g.key, isActive: g.isActive, multi: g.hasMultiWindowLook, pinned: pinned))
+                    result.append(StripSig(key: g.key, isActive: g.isActive, multi: g.hasMultiWindowLook, pinned: pinned, live: live))
                 } else {
-                    result.append(StripSig(key: ItemKey(item.id), isActive: false, multi: false, pinned: false))
+                    result.append(StripSig(key: ItemKey(item.id), isActive: false, multi: false, pinned: false, live: live))
                 }
             }
         }
@@ -333,6 +369,7 @@ final class StripModel: StripActionHandler {
         let stages = snap.axStages.map { "[" + $0.map(String.init).joined(separator: ",") + "]" }.joined(separator: ",")
         let active = snap.activeStage.map(String.init).joined(separator: ",")
         return "SNAPSHOT space=\(snap.currentSpaceID) fs=\(snap.currentSpaceIsFullScreen) "
+            + (snap.stageManagerEnabled ? "" : "stageManager=off ")
             + "windows=\(snap.windows.count) current=\(snap.currentSpaceWindows.count) apps=[\(apps)] "
             + "axStages=[\(stages)] active=[\(active)] front=[\(snap.appFrontOrder.prefix(5).joined(separator: ","))]"
     }
@@ -340,10 +377,18 @@ final class StripModel: StripActionHandler {
     private func logStrip() {
         let pinned = strip.pinned.compactMap(\.appGroup)
         let recent = strip.recent.compactMap(\.appGroup)
-        let active = (pinned + recent).first(where: \.isActive)?.key.rawValue ?? "none"
-        let multi = (pinned + recent).filter(\.hasMultiWindowLook).map(\.key.rawValue)
+        let liveGroups = strip.live.compactMap(\.appGroup)
+        let ownFullScreen = snapshot?.currentSpaceIsFullScreen == true
+            ? (strip.live + strip.pinned).compactMap(\.fullScreen)
+                .first { $0.spaceID == snapshot?.currentSpaceID }
+                .map { "fullscreen:\($0.appID)" }
+            : nil
+        let active = (liveGroups + pinned + recent).first(where: \.isActive)?.key.rawValue
+            ?? ownFullScreen ?? "none"
+        let multi = (liveGroups + pinned + recent).filter(\.hasMultiWindowLook).map(\.key.rawValue)
         log.write(
-            "STRIP pinned=[\(pinned.map(\.key.rawValue).joined(separator: ","))] "
+            "STRIP live=[\(strip.live.map(\.id).joined(separator: ","))] "
+                + "pinned=[\(pinned.map(\.key.rawValue).joined(separator: ","))] "
                 + "recent=[\(recent.map(\.key.rawValue).joined(separator: ","))] "
                 + "active=\(active) multi=[\(multi.joined(separator: ","))] "
                 + "loose=[\(strip.loose.map(\.appID).joined(separator: ","))] "
@@ -398,26 +443,54 @@ final class StripModel: StripActionHandler {
 
     private func publish() {
         var changed = applyAppearance()
+        let collapsed = snapshot.map { hiddenSpaces.contains($0.currentSpaceID) } ?? false
+        if state.isCollapsed != collapsed { state.isCollapsed = collapsed; changed = true }
         let size = CGFloat(clampedIconSize)
         let names = Dictionary(
             snapshot?.windows.map { ($0.appID, $0.appName) } ?? [], uniquingKeysWith: { first, _ in first })
+        // Rule 23: the look of every app with a status.
+        let statuses = statusCenter.resolved
+        var lookOf: [AppID: StatusLook] = [:]
+        for (app, status) in statuses {
+            if let look = looks.look(for: status, app: app) { lookOf[app] = look }
+        }
+        func appLooks(_ apps: [AppID]) -> [StatusLook?] {
+            apps.contains { lookOf[$0] != nil } ? apps.map { lookOf[$0] } : []
+        }
 
         let groupStarts = Set(strip.pinnedGroupStarts)
-        func model(_ id: String, _ g: AppGroupItem, pinned: Bool, index: Int, count: Int) -> StripItemViewModel {
+        func model(_ id: String, _ g: AppGroupItem, pinned: Bool, live: Bool = false, index: Int, count: Int) -> StripItemViewModel {
             // Pinned items move within their own Space group.
             let group = pinned ? strip.pinnedGroupRange(containing: index) : 0..<count
             return StripItemViewModel(
                 id: id, key: g.key,
                 icons: g.appIDs.map { icons.icon(for: $0, size: size) },
-                appNames: g.appIDs.map {
-                    names[$0] ?? AppIdentity.runningApplication(for: $0)?.localizedName ?? $0
-                },
+                appNames: g.appIDs.map { names[$0] ?? Self.appName(for: $0) },
                 isActive: g.isActive, hasMultiWindowLook: g.hasMultiWindowLook,
-                isPinned: pinned, canMoveUp: pinned && index > group.lowerBound,
+                // Rule 20: a live item shows its pin state but cannot change it.
+                isPinned: pinned || (live && settings.isPinned(g.key)),
+                canMoveUp: pinned && index > group.lowerBound,
                 canMoveDown: pinned && index < group.upperBound - 1,
                 elsewhereBadge: elsewhereBadge(for: g),
                 startsGroup: pinned && groupStarts.contains(index),
-                pileLayers: g.multiWindowCount == 2 ? 2 : 3)
+                pileLayers: g.multiWindowCount == 2 ? 2 : 3,
+                isLive: live,
+                looks: appLooks(g.appIDs))
+        }
+        func fullScreenModel(_ id: String, _ window: FullScreenItem, startsGroup: Bool, live: Bool) -> StripItemViewModel {
+            StripItemViewModel(
+                id: id, key: ItemKey(window.appID),
+                icons: [icons.icon(for: window.appID, size: size)],
+                appNames: [window.appName],
+                // Rule 13: on its own full-screen Space the window's item is the active one.
+                isActive: snapshot?.currentSpaceIsFullScreen == true
+                    && window.spaceID == snapshot?.currentSpaceID,
+                hasMultiWindowLook: false,
+                isPinned: false, canMoveUp: false, canMoveDown: false,
+                startsGroup: startsGroup,
+                fullScreenTitle: window.title ?? "",
+                isLive: live,
+                looks: appLooks([window.appID]))
         }
         let loose = strip.loose.map {
             LooseItemViewModel(
@@ -425,28 +498,71 @@ final class StripModel: StripActionHandler {
                 appName: $0.appName, windowCount: $0.windowIDs.count)
         }
         if state.loose != loose { state.loose = loose; changed = true }
+        let live: [StripItemViewModel] = strip.live.map { item in
+            switch item {
+            case .appGroup(let group):
+                return model(item.id, group, pinned: false, live: true, index: 0, count: 1)
+            case .fullScreen(let window):
+                return fullScreenModel(item.id, window, startsGroup: false, live: true)
+            case .status(let status):
+                // Rule 22: the plain app icon.
+                return StripItemViewModel(
+                    id: item.id, key: ItemKey(status.appID),
+                    icons: [icons.icon(for: status.appID, size: size)],
+                    appNames: [status.appName.isEmpty ? Self.appName(for: status.appID) : status.appName],
+                    isActive: false, hasMultiWindowLook: false,
+                    isPinned: false, canMoveUp: false, canMoveDown: false,
+                    isLive: true, isStatusItem: true,
+                    looks: appLooks([status.appID]))
+            }
+        }
         let pinned: [StripItemViewModel] = strip.pinned.enumerated().compactMap { index, item in
             switch item {
             case .appGroup(let group):
                 return model(item.id, group, pinned: true, index: index, count: strip.pinned.count)
             case .fullScreen(let window):
-                return StripItemViewModel(
-                    id: item.id, key: ItemKey(window.appID),
-                    icons: [icons.icon(for: window.appID, size: size)],
-                    appNames: [window.appName],
-                    isActive: false, hasMultiWindowLook: false,
-                    isPinned: false, canMoveUp: false, canMoveDown: false,
-                    startsGroup: groupStarts.contains(index),
-                    fullScreenTitle: window.title ?? "")
+                return fullScreenModel(item.id, window, startsGroup: groupStarts.contains(index), live: false)
+            case .status:
+                return nil
             }
         }
         let recentGroups = strip.recent.compactMap { item in item.appGroup.map { (item.id, $0) } }
         let recent = recentGroups.enumerated().map {
             model($1.0, $1.1, pinned: false, index: $0, count: recentGroups.count)
         }
+        if state.live != live { state.live = live; changed = true }
         if state.pinned != pinned { state.pinned = pinned; changed = true }
         if state.recent != recent { state.recent = recent; changed = true }
         if changed { onContentChange?() }
+    }
+
+    /// Display name of an app: the running app, else the installed bundle, else the id.
+    static func appName(for appID: AppID) -> String {
+        if let name = AppIdentity.runningApplication(for: appID)?.localizedName, !name.isEmpty { return name }
+        if !appID.hasPrefix(AppIdentity.pidPrefix),
+           let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: appID) {
+            var name = FileManager.default.displayName(atPath: url.path)
+            if name.hasSuffix(".app") { name = String(name.dropLast(4)) }
+            return name
+        }
+        return appID
+    }
+
+    /// Opens the app (launching it if needed) and brings it forward.
+    static func launchOrActivate(_ appID: AppID) {
+        if appID.hasPrefix(AppIdentity.pidPrefix) {
+            AppIdentity.runningApplication(for: appID)?.activate()
+            return
+        }
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: appID) else {
+            AppIdentity.runningApplication(for: appID)?.activate()
+            return
+        }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, error in
+            if let error { Log.shared.write("OPEN app=\(appID) failed: \(error)") }
+        }
     }
 
     /// Badge for an item whose windows are all on other Spaces (it has no stage here).
@@ -476,6 +592,13 @@ final class StripModel: StripActionHandler {
             }
         }
         let clicked = strip.allItems.first(where: { $0.id == itemID })
+        // Rule 24: the click takes the announcement's mark off the item; its link wins.
+        if let clicked, openAnnouncement(of: clicked) { return }
+        // Rule 22: a status item opens the status's link, else the app.
+        if let status = clicked?.statusItem {
+            openStatusItem(app: status.appID)
+            return
+        }
         // Rule 18: a full-screen window item goes to its window.
         if let window = clicked?.fullScreen {
             log.write("CLICK fullscreen app=\(window.appID) -> wid=\(window.windowID)")
@@ -512,6 +635,37 @@ final class StripModel: StripActionHandler {
             scheduleRefresh(after: 0.5)
         case .windowList(let app, let windows):
             presentChooser(app, windows, anchor)
+        }
+    }
+
+    /// Clears the `announce` statuses of the item's apps. Returns true when one of them had a
+    /// link, which is then opened instead of the item's normal click.
+    private func openAnnouncement(of item: StripItem) -> Bool {
+        let apps: [AppID] = switch item {
+        case .appGroup(let group): group.appIDs
+        case .fullScreen(let window): [window.appID]
+        case .status(let status): [status.appID]
+        }
+        var link: URL?
+        for app in apps {
+            guard let status = statusCenter.status(of: app, source: .announce) else { continue }
+            if link == nil { link = status.open.flatMap(URL.init(string:)) }
+            log.write("CLICK item=\(item.id) clears announcement app=\(app)")
+            statusCenter.clear(app: app, source: .announce)
+        }
+        guard let link else { return false }
+        log.write("CLICK item=\(item.id) -> open \(link.absoluteString)")
+        openURL(link)
+        return true
+    }
+
+    private func openStatusItem(app: AppID) {
+        if let link = statusCenter.resolved[app]?.open.flatMap(URL.init(string:)) {
+            log.write("CLICK status app=\(app) -> open \(link.absoluteString)")
+            openURL(link)
+        } else {
+            log.write("CLICK status app=\(app) -> launch")
+            launchApp(app)
         }
     }
 
@@ -615,8 +769,10 @@ final class StripModel: StripActionHandler {
 
     // MARK: Pins
 
+    /// The key of a pinnable item; nil for live items (rule 20) and other kinds.
     private func key(of itemID: String) -> ItemKey? {
-        strip.allItems.first(where: { $0.id == itemID })?.appGroup?.key
+        guard !strip.live.contains(where: { $0.id == itemID }) else { return nil }
+        return strip.allItems.first(where: { $0.id == itemID })?.appGroup?.key
     }
 
     func togglePin(itemID: String) {
@@ -651,6 +807,14 @@ final class StripModel: StripActionHandler {
     }
 
     // MARK: App actions
+
+    /// Rule 13a: hides the strip on the current Space, or shows it again.
+    func toggleHidden() {
+        guard let space = snapshot?.currentSpaceID else { return }
+        if hiddenSpaces.remove(space) == nil { hiddenSpaces.insert(space) }
+        log.write("HIDE space=\(space) hidden=\(hiddenSpaces.contains(space))")
+        reapply()
+    }
 
     func openAccessibilitySettings() { AccessibilityPermission.openSystemSettings() }
     func openSettings() { openSettingsHandler?() }

@@ -20,15 +20,22 @@ done
 security find-certificate -c "$IDENTITY" >/dev/null 2>&1 || scripts/make-signing-identity.sh
 
 swift build -c "$CONFIG" --product Sidestage
-BIN="$(swift build -c "$CONFIG" --show-bin-path)/Sidestage"
+swift build -c "$CONFIG" --product sidestage-discord
+BIN_DIR="$(swift build -c "$CONFIG" --show-bin-path)"
 
+# Quitting Sidestage stops its helpers; kill them too in case one was left behind.
 pkill -x Sidestage 2>/dev/null || true
+pkill -x sidestage-discord 2>/dev/null || true
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS"
-cp "$BIN" "$APP/Contents/MacOS/Sidestage"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Helpers"
+cp "$BIN_DIR/Sidestage" "$APP/Contents/MacOS/Sidestage"
+cp "$BIN_DIR/sidestage-discord" "$APP/Contents/Helpers/sidestage-discord"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 
+# Nested code first, then the bundle that seals it.
+codesign --force -s "$IDENTITY" --identifier local.sidestage.discord "$APP/Contents/Helpers/sidestage-discord"
 codesign --force -s "$IDENTITY" "$APP"
+codesign --verify --deep --strict "$APP"
 codesign -dr - "$APP" 2>&1 | grep designated
 
 (( LAUNCH )) && open "$APP"

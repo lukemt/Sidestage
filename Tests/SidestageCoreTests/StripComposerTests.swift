@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import SidestageCore
 
@@ -344,12 +345,16 @@ import Testing
 
     private func itemKeys(_ items: [StripItem]) -> [ItemKey] { items.compactMap(\.appGroup?.key) }
 
-    @Test func fullScreenCurrentSpaceGivesEmptyStrip() {
-        let snap = snapshot(fullScreen: true, windows: [window(1, "a.app", space: Self.otherSpace)])
+    @Test func fullScreenCurrentSpaceShowsTheOtherSpaces() {
+        // Rule 13: every app is on another Space; pinned ones stay pinned.
+        let snap = snapshot(fullScreen: true, windows: [
+            window(1, "a.app", space: Self.otherSpace), window(2, "b.app", space: Self.otherSpace),
+        ])
         let strip = compose(
-            snap, items: [item(["a.app"])], pinned: [ItemKey("a.app")],
-            settings: settings(showOtherSpaces: true))
-        #expect(strip.isEmpty)
+            snap, items: [], pinned: [ItemKey("a.app")], settings: settings(showOtherSpaces: true))
+        #expect(itemKeys(strip.pinned) == [ItemKey("a.app")])
+        #expect(itemKeys(strip.recent) == [ItemKey("b.app")])
+        #expect(strip.pinned[0].appGroup?.elsewhereWindowIDs == [1])
     }
 
     @Test func otherSpaceAppsAreShownOnlyWhenTheSwitchIsOn() {
@@ -576,9 +581,209 @@ import Testing
         #expect(off.loose.isEmpty)
 
         snapshot.currentSpaceIsFullScreen = true
+        // Rule 13: a full-screen Space shows them too.
         let fullScreen = StripComposer.compose(
             items: [], snapshot: snapshot, recencyStamps: [:], pinnedKeys: [],
             settings: SidestageSettings())
-        #expect(fullScreen.loose.isEmpty)
+        #expect(fullScreen.loose == on.loose)
+    }
+
+    // MARK: - Live section (rules 20-22)
+
+    private func live(
+        _ state: String = "call", _ prominence: StatusProminence = .top, start: TimeInterval = 0
+    ) -> AppStatus {
+        AppStatus(
+            state: state, prominence: prominence,
+            startedAt: Date(timeIntervalSinceReferenceDate: start))
+    }
+
+    private func compose(
+        _ snap: SystemSnapshot, items: [AppGroupItem], stamps: [ItemKey: UInt64] = [:],
+        pinned: [ItemKey] = [], settings: SidestageSettings = SidestageSettings(showOtherSpaces: false),
+        fullScreen: [WindowInfo] = [], statuses: [AppID: AppStatus]
+    ) -> Strip {
+        StripComposer.compose(
+            items: items, snapshot: snap, recencyStamps: stamps, pinnedKeys: pinned,
+            settings: settings, fullScreenWindows: fullScreen, statuses: statuses)
+    }
+
+    private var threeHere: (SystemSnapshot, [AppGroupItem]) {
+        let snap = snapshot(windows: [
+            window(1, "a.app", space: Self.currentSpace, order: 0),
+            window(2, "b.app", space: Self.currentSpace, order: 1),
+            window(3, "c.app", space: Self.currentSpace, order: 2),
+        ])
+        return (snap, [item(["a.app"], windowID: 1), item(["b.app"], windowID: 2), item(["c.app"], windowID: 3)])
+    }
+
+    @Test func topStatusMovesAPinnedItemToLive() {
+        let (snap, items) = threeHere
+        let strip = compose(snap, items: items, pinned: [key("a.app")], statuses: ["a.app": live()])
+        #expect(strip.live.map(\.id) == ["app:a.app"])
+        #expect(strip.pinned.isEmpty)
+        #expect(keys(strip.recent) == ["b.app", "c.app"])
+        #expect(strip.allItems.map(\.id) == ["app:a.app", "app:b.app", "app:c.app"])
+        // Normal and keep statuses do not move it.
+        for prominence in [StatusProminence.normal, .keep] {
+            let still = compose(
+                snap, items: items, pinned: [key("a.app")], statuses: ["a.app": live("call", prominence)])
+            #expect(still.live.isEmpty && keys(still.pinned) == ["a.app"])
+        }
+    }
+
+    @Test func liveItemsLeaveRecentAndDoNotCountTowardTheCap() {
+        let (snap, items) = threeHere
+        let stamps: [ItemKey: UInt64] = [key("a.app"): 3, key("b.app"): 2, key("c.app"): 1]
+        let strip = compose(
+            snap, items: items, stamps: stamps, settings: settings(maxRecent: 1),
+            statuses: ["a.app": live()])
+        #expect(keys(strip.live) == ["a.app"])
+        #expect(keys(strip.recent) == ["b.app"])
+    }
+
+    @Test func liveItemFromAnotherSpaceEvenWithOtherSpacesOff() {
+        let snap = snapshot(windows: [
+            window(1, "here.app", space: Self.currentSpace),
+            window(2, "away.app", space: Self.otherSpace),
+            window(3, "other.app", space: Self.otherSpace),
+        ])
+        let strip = compose(
+            snap, items: [item(["here.app"], windowID: 1)], pinned: [key("other.app")],
+            statuses: ["away.app": live()])
+        let away = strip.live.first?.appGroup
+        #expect(strip.live.count == 1)
+        #expect(away?.key == key("away.app") && away?.elsewhereWindowIDs == [2] && away?.stages.isEmpty == true)
+        // No other other-Space item leaks into the strip.
+        #expect(strip.pinned.isEmpty)
+        #expect(keys(strip.recent) == ["here.app"])
+        // With the switch on, the same item is live and nowhere else.
+        let on = compose(
+            snap, items: [item(["here.app"], windowID: 1)], pinned: [key("other.app")],
+            settings: settings(showOtherSpaces: true), statuses: ["away.app": live()])
+        #expect(keys(on.live) == ["away.app"] && keys(on.pinned) == ["other.app"])
+        #expect(keys(on.recent) == ["here.app"])
+    }
+
+    @Test func currentSpaceItemIsPreferredOverAnotherSpace() {
+        let snap = snapshot(windows: [
+            window(1, "a.app", space: Self.currentSpace, order: 1),
+            window(2, "a.app", space: Self.otherSpace, order: 0),
+            window(3, "b.app", space: Self.currentSpace, order: 0),
+        ])
+        var a = item(["a.app"], windowID: 1)
+        a.hasMultiWindowLook = true
+        let strip = compose(
+            snap, items: [item(["b.app"], windowID: 3), a], settings: settings(showOtherSpaces: true),
+            statuses: ["a.app": live()])
+        #expect(strip.live.first?.appGroup?.stages.first?.windowIDs == [1])
+        // Rule 6a also applies in the live section.
+        #expect(strip.live.first?.appGroup?.multiWindowCount == 2)
+    }
+
+    @Test func itemWithTheAppsFrontWindowGoesLive() {
+        // Chrome alone (window 2, further back) and Chrome+Outlook (Chrome's front window 1).
+        let snap = snapshot(windows: [
+            window(1, "chrome", space: Self.currentSpace, order: 0),
+            window(2, "chrome", space: Self.currentSpace, order: 2),
+            window(3, "outlook", space: Self.currentSpace, order: 1),
+        ])
+        let alone = item(["chrome"], windowID: 2)
+        let pair = AppGroupItem(
+            key: key("chrome", "outlook"), appIDs: ["chrome", "outlook"],
+            stages: [StageGroup(windowIDs: [1, 3])], isActive: false, hasMultiWindowLook: false)
+        let strip = compose(snap, items: [alone, pair], statuses: ["chrome": live()])
+        #expect(keys(strip.live) == ["chrome+outlook"])
+        #expect(keys(strip.recent) == ["chrome"])
+    }
+
+    @Test func appWithoutWindowsGetsAStatusItem() {
+        var snap = snapshot(windows: [window(1, "a.app", space: Self.currentSpace)])
+        snap.looseWindows = [window(9, "phone.app", space: Self.currentSpace)]
+        let strip = compose(
+            snap, items: [item(["a.app"], windowID: 1)],
+            statuses: [
+                "phone.app": live("call", .top, start: 2),
+                "ghost.app": live("attention", .keep, start: 1),
+                "quiet.app": live("idle", .normal),
+                // Keep with windows: no status item.
+                "a.app": live("busy", .keep),
+            ])
+        #expect(strip.live == [
+            .status(StatusItem(appID: "ghost.app")),
+            .status(StatusItem(appID: "phone.app", appName: "phone.app")),
+        ])
+        #expect(strip.live.map(\.id) == ["status:ghost.app", "status:phone.app"])
+        #expect(strip.live[0].statusItem?.appID == "ghost.app")
+        #expect(keys(strip.recent) == ["a.app"])
+
+        // Keep with windows only elsewhere and other Spaces off: no item at all.
+        let away = snapshot(windows: [window(2, "b.app", space: Self.otherSpace)])
+        #expect(compose(away, items: [], statuses: ["b.app": live("busy", .keep)]).isEmpty)
+    }
+
+    @Test func keptItemsAreNeverCutAndDoNotCount() {
+        let (snap, items) = threeHere
+        let stamps: [ItemKey: UInt64] = [key("a.app"): 3, key("b.app"): 2, key("c.app"): 1]
+        let strip = compose(
+            snap, items: items, stamps: stamps, settings: settings(maxRecent: 1),
+            statuses: ["c.app": live("busy", .keep)])
+        #expect(keys(strip.recent) == ["a.app", "c.app"])
+        #expect(strip.live.isEmpty)
+        // Cap 0: only the kept item.
+        let none = compose(
+            snap, items: items, stamps: stamps, settings: settings(maxRecent: 0),
+            statuses: ["c.app": live("busy", .keep)])
+        #expect(keys(none.recent) == ["c.app"])
+        // A pinned kept item stays pinned.
+        let pinned = compose(
+            snap, items: items, stamps: stamps, pinned: [key("c.app")], settings: settings(maxRecent: 1),
+            statuses: ["c.app": live("busy", .keep)])
+        #expect(keys(pinned.pinned) == ["c.app"] && keys(pinned.recent) == ["a.app"])
+    }
+
+    @Test func liveOrderIsStatusStartOldestFirstTiesByAppID() {
+        let (snap, items) = threeHere
+        let strip = compose(
+            snap, items: items,
+            statuses: ["a.app": live(start: 30), "c.app": live(start: 10), "b.app": live(start: 10)])
+        #expect(keys(strip.live) == ["b.app", "c.app", "a.app"])
+        #expect(strip.recent.isEmpty)
+    }
+
+    @Test func multiAppItemIsLiveOnceAtItsOldestStatus() {
+        let snap = snapshot(windows: [
+            window(1, "x.app", space: Self.currentSpace, order: 0),
+            window(2, "y.app", space: Self.currentSpace, order: 1),
+            window(3, "z.app", space: Self.currentSpace, order: 2),
+        ])
+        let pair = AppGroupItem(
+            key: key("x.app", "y.app"), appIDs: ["x.app", "y.app"],
+            stages: [StageGroup(windowIDs: [1, 2])], isActive: false, hasMultiWindowLook: false)
+        let strip = compose(
+            snap, items: [pair, item(["z.app"], windowID: 3)],
+            statuses: ["x.app": live(start: 30), "z.app": live(start: 20), "y.app": live(start: 10)])
+        #expect(keys(strip.live) == ["x.app+y.app", "z.app"])
+        #expect(strip.pinned.isEmpty && strip.recent.isEmpty)
+    }
+
+    @Test func fullScreenSpaceShowsTheLiveSection() {
+        let snap = snapshot(fullScreen: true, windows: [window(1, "a.app", space: Self.otherSpace)])
+        let strip = compose(
+            snap, items: [], statuses: ["a.app": live(), "ghost.app": live("attention", .keep)])
+        #expect(strip.live.map(\.id) == ["app:a.app", "status:ghost.app"])
+    }
+
+    @Test func fullScreenOnlyAppMovesItsFullScreenItemToLive() {
+        let full = window(5, "full.app", space: Self.fullScreenSpace)
+        let other = WindowInfo(
+            id: 6, appID: "other.app", appName: "other.app", spaceID: 4, spaceKind: .fullscreen, order: 0)
+        let snap = snapshot(windows: [window(1, "a.app", space: Self.currentSpace)])
+        let strip = compose(
+            snap, items: [item(["a.app"], windowID: 1)], fullScreen: [full, other],
+            statuses: ["full.app": live()])
+        #expect(strip.live.map(\.id) == ["fullscreen:5"])
+        #expect(strip.pinned.map(\.id) == ["fullscreen:6"])
+        #expect(keys(strip.recent) == ["a.app"])
     }
 }

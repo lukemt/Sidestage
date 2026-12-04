@@ -4,7 +4,16 @@ import SidestageSystem
 
 @MainActor
 enum DumpCommand {
+    /// One live item (rule 20): exactly one of the optionals is set.
+    private struct LiveReport: Encodable {
+        var id: String
+        var appGroup: AppGroupItem?
+        var fullScreen: FullScreenItem?
+        var status: StatusItem?
+    }
+
     private struct StripReport: Encodable {
+        var live: [LiveReport]
         var pinned: [AppGroupItem]
         var recent: [AppGroupItem]
         var fullScreen: [FullScreenItem]
@@ -20,6 +29,8 @@ enum DumpCommand {
         var snapshot: SystemSnapshot
         var looseWindows: [WindowInfo]
         var items: [AppGroupItem]
+        /// The running app's statuses (`GET /v1/status`); nil when it cannot be reached.
+        var statuses: [StatusReportEntry]?
         var strip: StripReport
     }
 
@@ -31,8 +42,11 @@ enum DumpCommand {
             inventory: inventory, stageReader: reader, frontOrder: SystemFrontOrderSource())
         let snapshot = builder.build()
         let settings = SettingsStore(readOnly: true).settings
+        let statuses = runningStatuses(settings: settings)
+        var resolved: [AppID: AppStatus] = [:]
+        for entry in statuses ?? [] { resolved[entry.app] = entry.status }
         var engine = StripEngine()
-        let output = engine.update(snapshot: snapshot, settings: settings)
+        let output = engine.update(snapshot: snapshot, settings: settings, statuses: resolved)
         let report = Report(
             accessibilityTrusted: AccessibilityPermission.isTrusted,
             stageManagerEnabled: reader.isStageManagerEnabled,
@@ -43,12 +57,17 @@ enum DumpCommand {
             snapshot: snapshot,
             looseWindows: inventory.looseWindows(),
             items: output.items,
+            statuses: statuses,
             strip: StripReport(
+                live: output.strip.live.map {
+                    LiveReport(id: $0.id, appGroup: $0.appGroup, fullScreen: $0.fullScreen, status: $0.statusItem)
+                },
                 pinned: output.strip.pinned.compactMap(\.appGroup),
                 recent: output.strip.recent.compactMap(\.appGroup),
                 fullScreen: output.strip.pinned.compactMap(\.fullScreen)))
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        encoder.dateEncodingStrategy = .iso8601
         do {
             let data = try encoder.encode(report)
             FileHandle.standardOutput.write(data)
@@ -58,5 +77,16 @@ enum DumpCommand {
             FileHandle.standardError.write(Data("dump failed: \(error)\n".utf8))
             return 1
         }
+    }
+
+    /// The statuses of the running app, asked over the local API; nil when it does not answer.
+    private static func runningStatuses(settings: SidestageSettings) -> [StatusReportEntry]? {
+        guard settings.apiEnabled, let token = APIToken.load() else { return nil }
+        guard case .success(let reply) = LocalAPIClient.send(
+            method: "GET", path: "/v1/status", port: settings.effectiveAPIPort, token: token,
+            timeout: 2),
+            reply.status == 200
+        else { return nil }
+        return (try? StatusReport.decoder().decode(StatusReport.self, from: reply.body))?.statuses
     }
 }

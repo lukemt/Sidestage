@@ -13,6 +13,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var settingsWindow: SettingsWindowController?
     private var permissionTimer: Timer?
     private var screenObserver: NSObjectProtocol?
+    // Rules 19-25: statuses, the local API and the microphone detector.
+    private(set) var statusCenter: StatusCenter?
+    private(set) var apiRouter: APIRouter?
+    private var apiServer: LocalHTTPServer?
+    private var apiServerPort: Int?
+    private var micSource: SystemMicrophoneUsageSource?
+    private var announcements: AnnouncementPanelController?
+    // Rule 27: programs in the Helpers folders.
+    private var helpers: HelperLauncher?
 
     override init() { super.init() }
 
@@ -41,12 +50,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             expose: SystemExposeTrigger(),
             events: SystemWorkspaceEventSource())
         self.services = services
-        let model = StripModel(services: services, settings: settings, icons: icons)
+        let statusCenter = StatusCenter(log: log)
+        self.statusCenter = statusCenter
+        let looks = StatusLookResolver(cache: StatusImageCache(log: log))
+        let model = StripModel(
+            services: services, settings: settings, icons: icons,
+            statusCenter: statusCenter, looks: looks)
         self.model = model
         model.showsPermissionWarning = !trusted
 
-        let panelController = StripPanelController(state: model.state)
+        let panelController = StripPanelController(
+            state: model.state, aboveWindows: settings.settings.stripAboveWindows)
         self.panelController = panelController
+        settings.addObserver { [weak panelController] in
+            panelController?.setAboveWindows($0.stripAboveWindows)
+        }
         model.menuAnchorView = panelController.hostingView
         model.onContentChange = { [weak panelController] in panelController?.contentDidChange() }
 
@@ -66,9 +84,59 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.start()
         panelController.contentDidChange()
 
+        // Rule 25: calls from the microphone.
+        let micSource = SystemMicrophoneUsageSource()
+        self.micSource = micSource
+        statusCenter.attach(mic: micSource, settings: settings)
+        // The local API; `apiRouter.announcementPresenter` shows announcements (rule 24).
+        do {
+            let token = try APIToken.loadOrCreate()
+            apiRouter = APIRouter(
+                center: statusCenter, settings: { [weak settings] in settings?.settings ?? .default },
+                token: token, log: log)
+        } catch {
+            log.write("API no token at \(APIToken.defaultFileURL.path): \(error)")
+        }
+        // Rule 24: announcements fly into the strip.
+        let announcements = AnnouncementPanelController(
+            statusCenter: statusCenter, state: model.state, panelController: panelController,
+            icons: icons, log: log)
+        self.announcements = announcements
+        apiRouter?.announcementPresenter = announcements
+        updateAPIServer(settings.settings)
+        settings.addObserver { [weak self] in self?.updateAPIServer($0) }
+
+        let helpers = HelperLauncher()
+        self.helpers = helpers
+        helpers.start()
+
         if !trusted {
             AccessibilityPermission.requestPrompt()
             startPermissionPolling()
+        }
+    }
+
+    /// Starts, restarts or stops the local API server to match `apiEnabled` and `apiPort`.
+    private func updateAPIServer(_ settings: SidestageSettings) {
+        let wanted = settings.apiEnabled && apiRouter != nil ? settings.effectiveAPIPort : nil
+        guard wanted != apiServerPort else { return }
+        apiServer?.stop()
+        apiServer = nil
+        apiServerPort = wanted
+        guard let port = wanted, let router = apiRouter else {
+            Log.shared.write("API off")
+            return
+        }
+        let server = LocalHTTPServer(port: UInt16(port))
+        server.onStateChange = { state in Log.shared.write("API server \(state)") }
+        do {
+            try server.start { [weak router] request in
+                guard let router else { return .error(503, "shutting down") }
+                return await router.handle(request)
+            }
+            apiServer = server
+        } catch {
+            Log.shared.write("API cannot listen on port \(port): \(error)")
         }
     }
 
@@ -91,6 +159,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         permissionTimer?.invalidate()
+        helpers?.stop()
+        apiServer?.stop()
+        statusCenter?.detachMic()
         model?.stop()
         Log.shared.write("QUIT")
         Log.shared.flush()

@@ -76,6 +76,18 @@ struct StripItemViewModel: Identifiable, Equatable {
     /// Rule 18: set (possibly empty) for a full-screen window item — the window title. Such an
     /// item is drawn as an icon on a small screen and cannot be pinned.
     var fullScreenTitle: String? = nil
+    /// Rule 20: in the live section; cannot be pinned, unpinned or moved meanwhile.
+    var isLive: Bool = false
+    /// Rule 22: a status item (an app without windows); drawn as its plain icon.
+    var isStatusItem: Bool = false
+    /// Rule 23: the status look of each app, in the same order as `icons`; empty or nil where
+    /// an app has no status (or one that changes nothing).
+    var looks: [StatusLook?] = []
+
+    /// The look of the app at `index`, if any.
+    func look(at index: Int) -> StatusLook? {
+        looks.indices.contains(index) ? looks[index] : nil
+    }
 }
 
 /// A loose window item (rule 17): a ghost tile outside the strip proper.
@@ -102,12 +114,16 @@ protocol StripActionHandler: AnyObject {
     func openAccessibilitySettings()
     func openSettings()
     func quit()
+    /// The strip's hide handle: hide the strip on the current desktop, or show it again.
+    func toggleHidden()
 }
 
 /// Everything the strip views display. Owned and mutated by the app model on the main actor.
 @MainActor
 @Observable
 final class StripViewState {
+    /// Rule 20: the live section, above the pinned items.
+    var live: [StripItemViewModel] = []
     var pinned: [StripItemViewModel] = []
     var recent: [StripItemViewModel] = []
     /// Icon edge length in points (settings.iconSize, clamped to `StripLayout.iconSizeRange`).
@@ -128,13 +144,22 @@ final class StripViewState {
     var looseAtTop: Bool = true
     /// Show the small Accessibility warning item at the top of the strip.
     var showsPermissionWarning: Bool = false
+    /// The user hid the strip on this desktop with its handle (rule 13a): only the tab that
+    /// brings it back is drawn.
+    var isCollapsed: Bool = false
 
     @ObservationIgnored weak var handler: StripActionHandler?
+    /// Frame of every drawn strip item by id, in `StripLayout.coordinateSpaceName` (top-left
+    /// origin of the hosting view). Written by the views as they lay out; never observed, so
+    /// writing it causes no update. Target of the announcement fly-in (rule 24).
+    @ObservationIgnored var itemFrames: [String: CGRect] = [:]
 
     init() {}
 
     /// The strip proper has nothing to draw (no pill then).
-    var stripIsEmpty: Bool { pinned.isEmpty && recent.isEmpty && !showsPermissionWarning }
+    var stripIsEmpty: Bool {
+        live.isEmpty && pinned.isEmpty && recent.isEmpty && !showsPermissionWarning
+    }
     /// Nothing to draw at all.
     var isEmpty: Bool { stripIsEmpty && loose.isEmpty }
 }

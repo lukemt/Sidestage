@@ -18,8 +18,15 @@ public struct StripEngine: Sendable, Hashable {
     }
 
     /// Order matters: the active item is stamped before composing so it is first in the same pass.
-    /// Pinned order comes from `settings.pinnedRanks`.
-    public mutating func update(snapshot full: SystemSnapshot, settings: SidestageSettings) -> Output {
+    /// Pinned order comes from `settings.pinnedRanks`. `statuses` are the resolved app statuses
+    /// (`StatusBook.resolved()`, rule 19) that fill the live section (rules 20-22).
+    ///
+    /// Running it again with an unchanged snapshot (when only a status changed) is safe: no
+    /// recency stamp is issued and the remembered stages keep their grouping.
+    public mutating func update(
+        snapshot full: SystemSnapshot, settings: SidestageSettings,
+        statuses: [AppID: AppStatus] = [:]
+    ) -> Output {
         let stages = tracker.update(with: full)
         // Rule 18: full-screen windows that are items of their own are no app windows.
         let own = settings.showFullScreenWindows
@@ -34,7 +41,8 @@ public struct StripEngine: Sendable, Hashable {
             pinnedKeys: RankStore(ranks: settings.pinnedRanks).orderedKeys,
             settings: settings,
             elsewhereStages: tracker.rememberedStagesElsewhere(in: snapshot),
-            fullScreenWindows: own ? full.fullScreenWindows : [])
+            fullScreenWindows: own ? full.fullScreenWindows : [],
+            statuses: statuses)
         return Output(items: items, strip: strip, itemSnapshot: snapshot)
     }
 }

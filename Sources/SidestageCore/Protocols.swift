@@ -36,11 +36,16 @@ extension WindowInventoryProvider {
 /// Stage membership from the WindowManager AX tree (DESIGN.md "Stage membership").
 @MainActor
 public protocol StageReader: AnyObject {
+    /// Whether Stage Manager is on; nil when unreadable.
+    var isStageManagerEnabled: Bool? { get }
     /// Window ids of each parked stage AX lists for the current Space (visible ones only).
     func parkedStages() -> [[WindowID]]
     /// Window ids of the active stage: on-screen current-Space windows not in any AX stage.
     /// Empty when there is no active stage. `parked` is the result of `parkedStages()`.
-    func activeStage(currentSpaceWindows: [WindowInfo], parked: [[WindowID]]) -> [WindowID]
+    /// Without Stage Manager (rule 3a): the on-screen windows of the frontmost app.
+    func activeStage(
+        currentSpaceWindows: [WindowInfo], parked: [[WindowID]], stageManagerEnabled: Bool
+    ) -> [WindowID]
 }
 
 /// System front-to-back application order.
@@ -83,5 +88,17 @@ public protocol WorkspaceEventSource: AnyObject {
     /// Starts delivering events on the main actor. Calling `start` again replaces the handler.
     func start(_ handler: @escaping @MainActor (WorkspaceEvent) -> Void)
     /// Stops delivering events. Idempotent.
+    func stop()
+}
+
+/// Which apps hold the microphone (rule 25): per-process audio input, each process mapped to
+/// the regular app it belongs to.
+@MainActor
+public protocol MicrophoneUsageSource: AnyObject {
+    /// Starts delivering the set of app ids currently holding the microphone: once on start
+    /// (synchronously, possibly empty), then whenever the set changes. Calling `start` again
+    /// replaces the handler.
+    func start(_ handler: @escaping @MainActor (Set<AppID>) -> Void)
+    /// Stops delivering. Idempotent.
     func stop()
 }

@@ -9,7 +9,7 @@ Personal tool for macOS 26+, Apple Silicon. Private APIs allowed; no sandbox.
 
 | Topic | Decision | Evidence |
 |---|---|---|
-| Panel level | Borderless non-activating `NSPanel` at `CGWindowLevelForKey(.desktopIconWindow) + 1`, `[.canJoinAllSpaces, .stationary, .ignoresCycle]` | Stays visible, clicks arrive, no "reveal desktop", absent on full-screen Spaces. A normal-level panel overlapped full-screen apps. |
+| Panel level | Borderless non-activating `NSPanel` at `.floating` (setting `stripAboveWindows`, default) or `CGWindowLevelForKey(.desktopIconWindow) + 1`, `[.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]` | Stays visible, clicks arrive, no "reveal desktop"; `.fullScreenAuxiliary` puts it on full-screen Spaces too (rule 13). A normal-level panel overlapped full-screen apps. |
 | Window inventory | Per Space: `CGSCopyWindowsWithOptionsAndTags(cid, 0, [space], 0x2, …)`, then `SLSWindowQueryWindows`; keep `level == 0`, `parent == 0`, `(attrs & 0x2 or tags & 0x0400000000000000)` and `tags & 0x1` (windows with `tags & 0x2 and tags & 0x80000000` but without bit 0x1 are panels, see "Loose windows"); regular apps only; drop own pid | Includes overflow stages that `CGWindowList` on-screen misses. See `spikes/s3-inventory`. |
 | Stage membership | WindowManager AX tree: `AXApplication → AXGroup → AXList → AXButton`, attribute `AXWindowsIDs` = window ids of one parked stage | Works with the Stage Manager strip auto-hidden. Lists only the visible stages (4 here); overflow stages are missing. |
 | Active stage | Current-Space windows that are on-screen (`kCGWindowIsOnscreen`) and not in any AX stage | Parked visible stages are on-screen but in AX; overflow stages are off-screen. |
@@ -26,7 +26,10 @@ Personal tool for macOS 26+, Apple Silicon. Private APIs allowed; no sandbox.
 | Cross-Space activation | Find the AX window with `_AXUIElementCreateWithRemoteToken`, `kAXRaiseAction` first, then front the process | Fronting first gave two animations (stage swap, then Space switch); without the raise the Space never switched. |
 
 | Change signals from Stage Manager | None exist; poll and validate | Probe on 26.7.1: WindowManager accepts no AX notification that fires on a stage change (most return -25207), sends no distributed notification, and `SLSRegisterConnectionNotifyProc` delivered nothing. During every stage swap or Space switch its AX stage list is empty for ~0.6 s while all windows are on screen, then jumps straight to the correct state. |
+| Stage Manager on/off | `GloballyEnabled` in `com.apple.WindowManager`, read for every snapshot | Toggled with Control Center/Raycast on 26.7.1: the value flips as the windows rearrange and a window change event follows, so the next refresh sees it. With Stage Manager off the AX stage list is empty and every window is on screen, so "on-screen and not parked" is the whole desktop: taken as the active stage it merged all apps into one item, and its shared memory token kept the overflow windows merged after Stage Manager came back. Hence rule 3a. |
 | Readings during transitions | The tracker's memory is the reference | A reading whose active stage holds windows remembered in different stages is the animation, not a state: it is published only if it persists 2.5 s. On a Space switch the remembered stages of that Space are shown at once and confirmed by the next clean reading. |
+| Microphone use per app | CoreAudio process objects (`kAudioHardwarePropertyProcessObjectList`), per process `kAudioProcessPropertyIsRunningInput`; the owning app is the first regular app up the parent chain | Spike S10 (`spikes/s10-mic`): with Discord in use the flag was set on `com.hnc.Discord.helper.Renderer` only, parent walk gives `com.hnc.Discord`. No permission prompt. The camera (CoreMediaIO) only says that a device runs somewhere, not who runs it. Not yet measured: whether muting releases the microphone, Teams and Webex in a call, change notifications (the app polls once a second). |
+| Discord mute state | Discord's local RPC socket `$TMPDIR/discord-ipc-0` (…`-9`): frames of little-endian uint32 opcode and length, then JSON; op 0 handshake, op 1 commands and events, op 2 close, op 3 ping answered by op 4 pong | Spike S11 (`spikes/s11-discord`): the handshake needs the id of an application registered in the Discord developer portal (an unknown id is closed with 4000 "Invalid Client ID"). `AUTHORIZE` (scopes `rpc`, `identify`) shows an approval prompt in Discord once; its code is exchanged with the client secret for a token (redirect `http://localhost`), later logins use `AUTHENTICATE` with the cached token. Then `GET_VOICE_SETTINGS` gives `mute`/`deaf`, `GET_SELECTED_VOICE_CHANNEL` null when in no channel, and the events `VOICE_SETTINGS_UPDATE` (also while in no channel), `VOICE_CHANNEL_SELECT` (`channel_id` null on leave) and `VOICE_CONNECTION_STATUS` (`VOICE_CONNECTED` every 5 s while connected, `DISCONNECTED` on leave) arrive at once. |
 
 Open: minimized-window tag (bit 60) untested; AX remote-token brute force for titles of
 windows never seen on the current Space (only if the cache proves too thin).
@@ -46,6 +49,12 @@ windows never seen on the current Space (only if the cache proves too thin).
 2. Every other current-Space window keeps the stage it was last seen in (minus
    windows that have gone or have since been claimed by an authoritative stage).
 3. Windows never seen in any stage are grouped per app: all such windows of one app form one stage.
+3a. **Without Stage Manager** there are no stages: the windows of each app on the current Space
+    form one group, the group of the frontmost regular app is the active one (accessory apps such
+    as Raycast do not count; if the frontmost app has no window here, the app of the topmost
+    window), and no stages are remembered for other Spaces. The remembered stages are neither
+    used nor changed, so turning Stage Manager back on finds them as they were. Readings are
+    published at once: nothing animates.
 
 ### Items
 4. Each stage has an app set. Stages with an identical app set merge into one item.
@@ -85,7 +94,13 @@ windows never seen on the current Space (only if the cache proves too thin).
     read, so the tracker's memory is used: windows last seen together in a stage holding several
     apps form a multi-app item (merged by app set like rule 4). A Space not visited since launch
     has no remembered stages and shows per app.
-13. On a full-screen Space the strip shows nothing.
+13. On a full-screen Space the strip is there too: that Space has no stages, so every app is an
+    app on another Space (rule 12), the full-screen window's own item (rule 18) is the active
+    one, and nothing is stamped (rule 8). The remembered stages are neither used nor changed.
+13a. **Hiding**: the strip's last row is a small grey chevron without a tile. A click hides the
+    strip (live section, items and loose items) on the current Space only and leaves a small
+    glass tab with a chevron at the screen edge; a click on the tab brings the strip back. Other
+    Spaces keep their strip. Remembered per Space until Sidestage quits.
 
 ### Full-screen windows
 18. Setting `showFullScreenWindows` (default on): every full-screen window is an item of its
@@ -112,6 +127,65 @@ windows never seen on the current Space (only if the cache proves too thin).
     the same app if there is one, else its front window — and raises the panel on arrival. Loose items cannot be pinned and never count toward
     `maxRecent`.
 
+### Status, live section, announcements
+19. **Status**: a lasting state of an app, set from outside (rule 26) or by Sidestage itself.
+    It has a `state` name, `flags`, a `prominence` (`normal`, `keep`, `top`) and optional look
+    fields. One status per app and source: `api` (set over the local API), `announce` (the mark
+    an announcement leaves, rule 24) and `mic` (rule 25). The status of an app is the `api` one
+    if there is one, else `announce`, else `mic`; its prominence is the highest of all sources,
+    its start the earliest. An `api` status expires after its `ttl` (default 30 s, at most
+    3600 s) unless it is sent again, so a helper that died leaves nothing behind.
+20. **Live section**, above the pinned groups at the section gap. For each app whose prominence
+    is `top`, the item holding the app's front window moves there: it leaves the pinned or
+    recent part and returns when the status ends (same item id, so it slides). An app whose
+    windows are all on other Spaces is shown there too, even with `showOtherSpaces` off; an app
+    that is full screen only goes there with its full-screen item. Order: start of the status,
+    oldest first. Live items do not count toward `maxRecent` and cannot be pinned or moved.
+21. `keep`: the item stays where it is, is never cut by `maxRecent` and does not count toward it.
+22. An app with a `keep` or `top` status and no window gets a **status item** in the live
+    section: its plain icon. Loose windows do not count as windows here. A click opens the
+    status's `open` address, else starts or activates the app.
+23. **Looks**: what a status draws on the icon of its app. First match wins: the file
+    `Looks/<app id>/<state>.png` (or `.apng`, `.gif`) in Sidestage's Application Support
+    folder; the `image` address sent with the status (http, https or file; fetched once per
+    address, at most 5 MB, animated images play); the built-in looks — `call` lights the tile
+    around the icon red, breathing, with a red microphone badge at the corner, like a record
+    light; with the flag `mic-off` the tile is steady green with a struck-out microphone, with
+    `deafened` steady white with grey struck-out headphones (nothing is heard); `attention` is a red dot at the
+    corner. A microphone in the middle of the icon was tried and hid the app.
+    `mode` says whether an image lies over the icon (`over`, default) or stands in for it
+    (`replace`). `effect` (`glow`, `pulse`) with `color` adds light behind the icon, a `count`
+    above 0 a number badge. A state without any of these leaves the icon as it is.
+24. **Announcement**: a text shown for some seconds (default 8, 1–60) in a panel in the upper
+    middle of the screen, above all windows and without taking focus; one at a time, later ones
+    wait. As it appears its app gets an `attention` status (source `announce`, `keep`, no
+    expiry). When the time is up the panel shrinks and flies to the app's item. A click on the
+    panel or, later, on the item removes the mark and opens the announcement's `open` address.
+25. **Calls**, setting `detectCalls` (default on): a regular app that holds the microphone,
+    unless it is in `micIgnoredApps`, gets the status `call` with prominence `top` (source `mic`), until 2 s after it
+    lets the microphone go. On a full-screen Space the live section is shown too (rule 13).
+26. **Local API**, setting `apiEnabled` (default on): HTTP on `127.0.0.1`, port `apiPort`
+    (default 47600). Every request carries `Authorization: Bearer <token>`; the token is in
+    `api-token` in the Application Support folder, readable by the user only. A request from a
+    web page (it has an `Origin`) is answered only if that origin is in `apiAllowedOrigins`.
+    `PUT /v1/apps/<app id>/status` sets, `DELETE` removes a status (with `?source=announce` the
+    mark of rule 24; the `mic` status cannot be touched), `POST
+    /v1/apps/<app id>/announce` announces, `GET /v1/status` lists. The same binary is the
+    command-line client: `Sidestage status …`, `Sidestage announce …`. README has the fields.
+
+### Helpers
+27. At launch Sidestage starts every executable file in `Contents/Helpers` of its bundle and
+    in `Helpers` in its Application Support folder (a file there replaces a bundled one of the
+    same name), without arguments and output. One that exits is started again after 5 s,
+    doubling up to 5 minutes, back to 5 s after a run of a minute. On quit they get SIGTERM.
+    Sidestage knows nothing else about them; they speak the local API (rule 26) like any
+    other client. Bundled: `sidestage-discord`. With the user's own Discord application in
+    `discord.json` it logs in to Discord's local socket (spike S11) and, while the user is in
+    a voice channel, sets `call` with prominence `top` on `com.hnc.Discord`, flags `mic-off`
+    when muted or deafened and `deafened` when deafened; it sends again every 15 s (ttl 30)
+    and clears the status when the user leaves the channel, Discord quits or it is stopped.
+    Its `api` status wins over the microphone detection of rule 25.
+
 ### Click
 14. Item without the multi-window look: activate the front window of its stage. If it is already
     active, do nothing.
@@ -129,7 +203,10 @@ keeps the room its highlight needs and its neighbours move aside), `sectionSpaci
 `showSectionDivider`,
 `otherSpaceOpacity` (0.2–1, default 0.75), `showSpaceNumbers` (default off),
 `showLooseWindows`, `looseWindowsPosition` (`top` / `bottom`), `showFullScreenWindows`,
-`launchAtLogin`, pinned ranks.
+`stripAboveWindows` (default on: the panel at the floating level, above app windows, which
+without Stage Manager would cover it; off: just above the desktop icons, beneath every window),
+`launchAtLogin`, `detectCalls`, `micIgnoredApps`, `apiEnabled`, `apiPort`, `apiAllowedOrigins`,
+pinned ranks.
 
 ## Architecture
 
@@ -138,8 +215,14 @@ Swift Package, built with `swift build`, bundled and signed by script.
 - `SidestageCore` — pure Swift, no AppKit, fully unit-tested. Takes immutable snapshots of system
   state and produces the strip. Owns every rule above.
 - `SidestageSystem` — real implementations: private-symbol bindings (all in one file, resolved with
-  `dlsym`, nil-checked), Spaces, window inventory, stage reader, activation, Exposé, observers.
-- `Sidestage` — the app: panel, SwiftUI views, icon cache, settings window.
+  `dlsym`, nil-checked), Spaces, window inventory, stage reader, activation, Exposé, observers, the microphone reading, the loopback HTTP server.
+- `Sidestage` — the app: panel, SwiftUI views, icon cache, settings window, the status centre
+  (statuses of all sources, expiry), the API router, looks, the announcement panel, the helper
+  launcher.
+- `SidestageDiscordKit` and `SidestageDiscord` (product `sidestage-discord`) — the Discord
+  helper of rule 27: a separate program that depends on no other target and reaches Sidestage
+  only over HTTP. The kit holds the testable parts (frames, RPC messages, voice state, when to
+  send, files); the executable the socket session, OAuth and the main loop.
 
 Private prototypes are declared by hand, not copied from GPL sources.
 
@@ -150,3 +233,6 @@ chaotic in use, and switching Spaces from the strip was not wanted.
 ## Later
 Edge-hover reveal, zoom padding, thumbnails, multi-display, extra buttons and widgets
 (the strip model is a list of typed items so these slot in), hiding the strip while Exposé is open.
+Status: a helper for the microphone and camera state of Teams (Discord's mute state is done,
+rule 27), the camera as a call sign, one item for a call app's loose call window and its live item, further
+announcement styles (corner, bubble beside the icon).

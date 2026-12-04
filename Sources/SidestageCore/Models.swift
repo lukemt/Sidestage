@@ -235,17 +235,36 @@ public struct FullScreenItem: Sendable, Hashable, Codable, Identifiable {
     }
 }
 
+/// Rule 22: an app with a `keep` or `top` status and no window, drawn as its icon in the live
+/// section.
+public struct StatusItem: Sendable, Hashable, Codable, Identifiable {
+    public var appID: AppID
+    /// Localized app name when the core knows one (from a loose window); may be empty.
+    public var appName: String
+
+    /// `"status:" + appID`; never collides with another `StripItem.id`.
+    public var id: String { "status:" + appID }
+
+    public init(appID: AppID, appName: String = "") {
+        self.appID = appID
+        self.appName = appName
+    }
+}
+
 /// Something the strip draws. Separators, buttons and widgets will be added as further cases
 /// (DESIGN.md "Later"). Switch with a `default` branch in UI.
 public enum StripItem: Sendable, Hashable, Identifiable {
     case appGroup(AppGroupItem)
     case fullScreen(FullScreenItem)
+    case status(StatusItem)
 
-    /// Stable identity for diffing/animation. For `.appGroup` it is `"app:" + key.rawValue`.
+    /// Stable identity for diffing/animation. For `.appGroup` it is `"app:" + key.rawValue`,
+    /// in every section, so an item moving into or out of the live section animates.
     public var id: String {
         switch self {
         case .appGroup(let item): "app:" + item.key.rawValue
         case .fullScreen(let item): item.id
+        case .status(let item): item.id
         }
     }
 
@@ -260,16 +279,28 @@ public enum StripItem: Sendable, Hashable, Identifiable {
         if case .fullScreen(let item) = self { return item }
         return nil
     }
+
+    /// The status item (rule 22), if this item is one.
+    public var statusItem: StatusItem? {
+        if case .status(let item) = self { return item }
+        return nil
+    }
 }
 
-/// The composed strip: pinned part on top, recent part below (rules 9, 10).
+/// The composed strip: live section on top, then the pinned part, then the recent part
+/// (rules 9, 10, 20).
 ///
 /// Invariants:
-/// - No item key appears twice across both parts.
-/// - `recent.count <= max(0, settings.maxRecent)`; pinned items do not count toward the cap.
-/// - Both parts are empty on a full-screen Space (rule 13).
-/// - Full-screen window items (rule 18) are in `pinned` only, never in a group with app items.
+/// - No item id (so no item key) appears twice across live, pinned and recent.
+/// - `recent` holds at most `max(0, settings.maxRecent)` items without a `keep` (or higher)
+///   status, plus every such kept item (rule 21); live and pinned items do not count toward the cap.
+/// - All parts are empty on a full-screen Space (rule 13).
+/// - Full-screen window items (rule 18) are in `pinned` or `live` only, never in a group with
+///   app items. Status items (rule 22) are in `live` only.
 public struct Strip: Sendable, Hashable {
+    /// Rule 20: items of apps with a `top` status and status items (rule 22), oldest status
+    /// first. Above the pinned part, separated by the section gap.
+    public var live: [StripItem]
     public var pinned: [StripItem]
     public var recent: [StripItem]
     /// Rule 9: indices in `pinned` where the group of another Space begins. Ascending, never 0.
@@ -280,9 +311,11 @@ public struct Strip: Sendable, Hashable {
     public var loose: [LooseWindowItem]
 
     public init(
+        live: [StripItem] = [],
         pinned: [StripItem] = [], recent: [StripItem] = [], pinnedGroupStarts: [Int] = [],
         loose: [LooseWindowItem] = []
     ) {
+        self.live = live
         self.loose = loose
         self.pinned = pinned
         self.recent = recent
@@ -298,10 +331,10 @@ public struct Strip: Sendable, Hashable {
 
     public static let empty = Strip()
 
-    public var isEmpty: Bool { pinned.isEmpty && recent.isEmpty && loose.isEmpty }
+    public var isEmpty: Bool { live.isEmpty && pinned.isEmpty && recent.isEmpty && loose.isEmpty }
 
-    /// Pinned items followed by recent items.
-    public var allItems: [StripItem] { pinned + recent }
+    /// Live items, then pinned items, then recent items.
+    public var allItems: [StripItem] { live + pinned + recent }
 }
 
 /// What a click on an item should do (rules 14-16). Executed by the system layer.

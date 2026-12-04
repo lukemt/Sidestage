@@ -20,13 +20,27 @@ public struct StageTracker: Sendable, Hashable {
         let existing = Set(snapshot.windows.map(\.id))
         memory = memory.filter { existing.contains($0.key) }
 
-        // Step 2 (rule 13): a full-screen Space shows nothing.
-        guard !snapshot.currentSpaceIsFullScreen else { return [] }
+        // Step 2 (rule 13): a full-screen Space has no stages. Its window is the active one;
+        // the memory stays as it was.
+        guard !snapshot.currentSpaceIsFullScreen else {
+            var seen = Set<WindowID>()
+            let ids = snapshot.windows
+                .filter { $0.spaceID == snapshot.currentSpaceID && !$0.isMinimized }
+                .sorted { ($0.order, $0.id) < ($1.order, $1.id) }
+                .compactMap { seen.insert($0.id).inserted ? $0.id : nil }
+            return ids.isEmpty ? [] : [StageGroup(windowIDs: ids, isActive: true)]
+        }
 
         // Step 3: current-Space windows by id, first occurrence wins.
         var cur: [WindowID: WindowInfo] = [:]
         for window in snapshot.windows where window.spaceID == snapshot.currentSpaceID {
             if cur[window.id] == nil { cur[window.id] = window }
+        }
+
+        // Rule 3a: without Stage Manager each app is one group and the memory stays as it was,
+        // ready for when Stage Manager comes back.
+        guard snapshot.stageManagerEnabled else {
+            return Self.perAppGroups(cur, active: Set(snapshot.activeStage))
         }
 
         // Step 4 (rule 1): authoritative lists, active stage first so it wins overlaps.
@@ -80,10 +94,31 @@ public struct StageTracker: Sendable, Hashable {
         return result
     }
 
+    /// Rule 3a: one group per app of the non-minimized windows, front-to-back inside and between
+    /// groups; the group holding a window of `active` is the active one.
+    private static func perAppGroups(
+        _ cur: [WindowID: WindowInfo], active: Set<WindowID>
+    ) -> [StageGroup] {
+        var byApp: [AppID: [WindowInfo]] = [:]
+        for window in cur.values where !window.isMinimized {
+            byApp[window.appID, default: []].append(window)
+        }
+        return byApp.values
+            .map { $0.sorted { ($0.order, $0.id) < ($1.order, $1.id) } }
+            .sorted { ($0[0].order, $0[0].id) < ($1[0].order, $1[0].id) }
+            .map { windows in
+                StageGroup(
+                    windowIDs: windows.map(\.id),
+                    isActive: windows.contains { active.contains($0.id) })
+            }
+    }
+
     /// Remembered stages on other user Spaces: windows last seen together in one stage and
     /// still together on one Space. Only groups of two or more windows; each sorted
     /// front-to-back. Spaces not visited since launch have no remembered stages.
     public func rememberedStagesElsewhere(in snapshot: SystemSnapshot) -> [[WindowID]] {
+        // Rule 3a: without Stage Manager there are no stages anywhere.
+        guard snapshot.stageManagerEnabled else { return [] }
         struct Slot: Hashable { var token: UInt64; var space: SpaceID }
         var bySlot: [Slot: [WindowInfo]] = [:]
         var seen = Set<WindowID>()
@@ -128,7 +163,8 @@ public struct StageTracker: Sendable, Hashable {
     /// Stage Manager reports exactly that while it animates (no parked stages, every window on
     /// screen), so such a reading needs confirmation before it is believed.
     public func mergesRememberedStages(_ snapshot: SystemSnapshot) -> Bool {
-        Set(snapshot.activeStage.compactMap { memory[$0] }).count > 1
+        guard snapshot.stageManagerEnabled else { return false }
+        return Set(snapshot.activeStage.compactMap { memory[$0] }).count > 1
     }
 
     /// Number of window ids that currently have a remembered stage (diagnostics/tests).

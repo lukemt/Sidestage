@@ -12,6 +12,8 @@
 ///   there is no active stage.
 /// - `appFrontOrder` is the system front-to-back app order, frontmost first. Apps may be
 ///   missing from it.
+/// - `stageManagerEnabled` false: there are no stages. `axStages` is empty and `activeStage`
+///   holds the frontmost app's windows (DESIGN.md rule 3a).
 public struct SystemSnapshot: Sendable, Hashable, Codable {
     public var currentSpaceID: SpaceID
     public var currentSpaceIsFullScreen: Bool
@@ -25,6 +27,8 @@ public struct SystemSnapshot: Sendable, Hashable, Codable {
     /// Rule 17: windows without a stage, on any desktop, the current one first: real windows of
     /// apps that are not regular ones, and floating panels of any app. Never part of `windows`.
     public var looseWindows: [WindowInfo]
+    /// Rule 3a: whether Stage Manager is on. True when the system layer cannot tell.
+    public var stageManagerEnabled: Bool
 
     public init(
         currentSpaceID: SpaceID,
@@ -34,8 +38,10 @@ public struct SystemSnapshot: Sendable, Hashable, Codable {
         activeStage: [WindowID] = [],
         appFrontOrder: [AppID] = [],
         spaceOrder: [SpaceID] = [],
-        looseWindows: [WindowInfo] = []
+        looseWindows: [WindowInfo] = [],
+        stageManagerEnabled: Bool = true
     ) {
+        self.stageManagerEnabled = stageManagerEnabled
         self.looseWindows = looseWindows
         self.spaceOrder = spaceOrder
         self.currentSpaceID = currentSpaceID
