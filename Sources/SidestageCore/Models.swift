@@ -309,12 +309,16 @@ public struct Strip: Sendable, Hashable {
     /// Rule 17: one item per app with loose windows, the app with the front window first.
     /// Drawn outside the strip proper; not part of `allItems`.
     public var loose: [LooseWindowItem]
+    /// Rule 9a: ids of the pinned app items drawn small (runs of at least two idle items within
+    /// one Space group). A subset of the ids in `pinned`; empty when `shrinkIdlePins` is off.
+    public var smallPinned: Set<String>
 
     public init(
         live: [StripItem] = [],
         pinned: [StripItem] = [], recent: [StripItem] = [], pinnedGroupStarts: [Int] = [],
-        loose: [LooseWindowItem] = []
+        loose: [LooseWindowItem] = [], smallPinned: Set<String> = []
     ) {
+        self.smallPinned = smallPinned
         self.live = live
         self.loose = loose
         self.pinned = pinned

@@ -39,15 +39,25 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     /// The app that was frontmost when the window was opened.
     private var previousApp: NSRunningApplication?
 
+    private static let width: CGFloat = 440
+    private static let preferredHeight: CGFloat = 720
+
     private func makeWindow() -> NSWindow {
         let hosting = NSHostingController(rootView: SettingsView(store: store))
-        hosting.sizingOptions = [.preferredContentSize]
+        // The window keeps its own height and the form scrolls inside it. Sized to the form's
+        // ideal height it grew past the bottom of the screen, where nothing could be reached.
+        hosting.sizingOptions = []
+        let visible = NSScreen.main?.visibleFrame.height ?? 800
+        let height = min(Self.preferredHeight, visible - 40)
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 440, height: 600),
-            styleMask: [.titled, .closable, .miniaturizable],
+            contentRect: NSRect(x: 0, y: 0, width: Self.width, height: height),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: false
         )
+        // Only the height can be changed.
+        window.contentMinSize = NSSize(width: Self.width, height: 300)
+        window.contentMaxSize = NSSize(width: Self.width, height: .greatestFiniteMagnitude)
         window.title = "Sidestage Settings"
         window.contentViewController = hosting
         window.isReleasedWhenClosed = false

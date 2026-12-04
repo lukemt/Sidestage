@@ -41,6 +41,12 @@ enum StripLayout {
     /// (their glow needs it). Otherwise the section gap and the icon gap apply.
     static let looseMinGap: CGFloat = 4
 
+    /// Rule 9a: edge length of a small item's icon; two of them, with a little room between,
+    /// fill one icon width.
+    static func smallIconSide(iconSize: Double) -> Double { (iconSize / 2 - 2).rounded() }
+    /// Rule 9a: width of a small item's cell: half the icon column.
+    static func smallCellWidth(iconSize: Double) -> CGFloat { CGFloat(iconSize) / 2 }
+
     /// Exact panel width for an icon size.
     static func panelWidth(iconSize: Double) -> CGFloat {
         CGFloat(iconSize) + horizontalChrome
@@ -83,6 +89,12 @@ struct StripItemViewModel: Identifiable, Equatable {
     /// Rule 23: the status look of each app, in the same order as `icons`; empty or nil where
     /// an app has no status (or one that changes nothing).
     var looks: [StatusLook?] = []
+    /// Rule 9a: an idle pinned item drawn as a half-size icon, two per row.
+    var isSmall: Bool = false
+    /// Rule 9a: the context menu offers "Keep Full Size" (pinned item, shrinking on) …
+    var showsFullSizeToggle: Bool = false
+    /// … and this is its state.
+    var keepsFullSize: Bool = false
 
     /// The look of the app at `index`, if any.
     func look(at index: Int) -> StatusLook? {
@@ -108,6 +120,8 @@ protocol StripActionHandler: AnyObject {
     func togglePin(itemID: String)
     func moveUp(itemID: String)
     func moveDown(itemID: String)
+    /// Rule 9a: exempt a pinned item from shrinking, or allow it again.
+    func toggleFullSize(itemID: String)
     /// Click on a loose window item (rule 17).
     func clickLoose(itemID: String)
     /// Click on the Accessibility warning item.

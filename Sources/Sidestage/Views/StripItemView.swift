@@ -26,8 +26,17 @@ struct StripItemView: View {
     @State private var hovering = false
     @State private var anchorFrame: CGRect = .zero
 
+    /// Edge length the icons are drawn at: `iconSize`, or the half-size icon of a small item
+    /// (rule 9a), two of which fill one icon width.
+    private var drawSize: Double {
+        model.isSmall ? StripLayout.smallIconSide(iconSize: iconSize) : iconSize
+    }
+
     var body: some View {
-        let width = StripLayout.panelWidth(iconSize: iconSize)
+        let iconSize = drawSize
+        let width = model.isSmall
+            ? StripLayout.smallCellWidth(iconSize: self.iconSize)
+            : StripLayout.panelWidth(iconSize: self.iconSize)
         let side = iconSize + StripLayout.highlightMargin
         let height = StripLayout.cellHeight(
             iconSize: iconSize, iconGap: iconGap, isActive: model.isActive)
@@ -49,7 +58,7 @@ struct StripItemView: View {
                 .statusLayer(model.icons.count == 1 ? model.look(at: 0) : nil, side: iconSize)
                 .scaleEffect(hovering ? 1.08 : 1)
                 .animation(.easeOut(duration: 0.12), value: hovering)
-            if showsSpaceNumber, let badge = model.elsewhereBadge {
+            if showsSpaceNumber, !model.isSmall, let badge = model.elsewhereBadge {
                 Text(badge)
                     .font(.system(size: max(9, iconSize * 0.22), weight: .bold, design: .rounded))
                     .foregroundStyle(.white)
@@ -98,6 +107,14 @@ struct StripItemView: View {
                     Button("Move Down") { handler?.moveDown(itemID: model.id) }
                         .disabled(!model.canMoveDown)
                 }
+                // Rule 9a: exempt this pin from shrinking.
+                if model.showsFullSizeToggle && !model.isLive {
+                    Toggle(
+                        "Keep Full Size",
+                        isOn: Binding(
+                            get: { model.keepsFullSize },
+                            set: { _ in handler?.toggleFullSize(itemID: model.id) }))
+                }
                 Divider()
             }
             Button("Settings…") { handler?.openSettings() }
@@ -138,25 +155,25 @@ struct StripItemView: View {
                         pileLayer(image, scale: 0.82, top: 0.18, opacity: 1)
                     }
                 } else {
-                    iconImage(image, side: iconSize)
+                    iconImage(image, side: drawSize)
                 }
             } else {
-                let glyph = iconSize * 0.72
+                let glyph = drawSize * 0.72
                 let step = icons.count > 1
-                    ? (iconSize - glyph) / CGFloat(icons.count - 1)
+                    ? (drawSize - glyph) / CGFloat(icons.count - 1)
                     : 0
                 ForEach(Array(icons.enumerated()), id: \.offset) { index, image in
                     iconImage(image, side: glyph)
                         .shadow(color: .black.opacity(0.25), radius: 1, y: 0.5)
                         // Rule 23: the look belongs to the icon of the app with the status.
                         .statusLayer(model.look(at: index), side: glyph)
-                        .frame(width: iconSize, height: iconSize, alignment: .topLeading)
+                        .frame(width: drawSize, height: drawSize, alignment: .topLeading)
                         .offset(x: CGFloat(index) * step, y: CGFloat(index) * step)
                         .zIndex(Double(icons.count - index))
                 }
             }
         }
-        .frame(width: iconSize, height: iconSize)
+        .frame(width: drawSize, height: drawSize)
     }
 
     /// One icon of the pile: `scale` of the cell, horizontally centred, its top edge `top`
@@ -164,23 +181,23 @@ struct StripItemView: View {
     /// Back layers fade instead of darkening, so dark icons stay visible on a dark strip; the
     /// shadow separates each layer from the one behind it.
     private func pileLayer(_ image: NSImage, scale: CGFloat, top: CGFloat, opacity: Double) -> some View {
-        iconImage(image, side: iconSize * scale)
+        iconImage(image, side: drawSize * scale)
             .opacity(opacity)
             .shadow(color: .black.opacity(0.45), radius: 1.5, y: -1)
-            .frame(width: iconSize, height: iconSize, alignment: .top)
-            .offset(y: iconSize * top)
+            .frame(width: drawSize, height: drawSize, alignment: .top)
+            .offset(y: drawSize * top)
     }
 
     /// Rule 18: a full-screen window — the icon on a small dark screen, the screen as wide as
     /// an icon and flatter, so it reads as a display and not as an app tile.
     private func screenTile(_ image: NSImage) -> some View {
-        let shape = RoundedRectangle(cornerRadius: iconSize * 0.14, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: drawSize * 0.14, style: .continuous)
         return ZStack {
             shape.fill(Color.black.opacity(0.82))
             shape.strokeBorder(Color.white.opacity(0.38), lineWidth: 1)
-            iconImage(image, side: iconSize * 0.5)
+            iconImage(image, side: drawSize * 0.5)
         }
-        .frame(width: iconSize * 0.94, height: iconSize * 0.68)
+        .frame(width: drawSize * 0.94, height: drawSize * 0.68)
         .shadow(color: .black.opacity(0.3), radius: 1.5, y: 1)
     }
 

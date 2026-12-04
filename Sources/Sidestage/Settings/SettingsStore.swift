@@ -62,6 +62,20 @@ final class SettingsStore {
         guard store.contains(key) else { return }
         store.unpin(key)
         settings.pinnedRanks = store.ranks
+        settings.fullSizePins.removeAll { $0 == key }
+    }
+
+    /// Rule 9a: the pinned item never shrinks.
+    func keepsFullSize(_ key: ItemKey) -> Bool {
+        settings.fullSizePins.contains(key)
+    }
+
+    func toggleFullSize(_ key: ItemKey) {
+        if keepsFullSize(key) {
+            settings.fullSizePins.removeAll { $0 == key }
+        } else {
+            settings.fullSizePins.append(key)
+        }
     }
 
     func movePinned(_ key: ItemKey, before target: ItemKey) {

@@ -79,6 +79,15 @@ windows never seen on the current Space (only if the cache proves too thin).
    current, so the groups do not move on a Space switch; other Spaces appear only with rule 12. Inside a group the user's fixed order applies, and
    "move up / down" stays inside the group. An other-Space item belongs to the Space of its
    front window, the one that also gives it its badge.
+9a. **Idle pins**, setting `shrinkIdlePins` (default off): every item outside the live section
+    has a place in the recency order of rule 8 (0 = most recent). A pinned app item is idle
+    when its place is at least `idleRank` (default 5, 2–20), it is not active, none of its apps
+    has a status (rule 19) and its key is not in `fullSizePins` (context menu "Keep Full
+    Size"). Inside a pinned group, every run of two or more consecutive idle items is drawn
+    small: half-size icons, two per line, in pinned order, an odd last one on the left. A lone
+    idle item stays full size; full-screen items are never idle and end a run. Nothing opens
+    or folds: a small icon is clicked like any item (rules 14–16), becomes the most recent and
+    so grows back; it shrinks again once it has fallen back to `idleRank`.
 10. **Recent part**: all other items in recency order, capped at `maxRecent` (default 3). One
     list, not grouped by Space.
 10a. **Section gap**: the pinned groups and the recent part are separated by a gap of
@@ -205,6 +214,7 @@ keeps the room its highlight needs and its neighbours move aside), `sectionSpaci
 `showLooseWindows`, `looseWindowsPosition` (`top` / `bottom`), `showFullScreenWindows`,
 `stripAboveWindows` (default on: the panel at the floating level, above app windows, which
 without Stage Manager would cover it; off: just above the desktop icons, beneath every window),
+`shrinkIdlePins`, `idleRank`, `fullSizePins` (rule 9a),
 `launchAtLogin`, `detectCalls`, `micIgnoredApps`, `apiEnabled`, `apiPort`, `apiAllowedOrigins`,
 pinned ranks.
 

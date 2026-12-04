@@ -63,6 +63,7 @@ final class StripModel: StripActionHandler {
         var multi: Bool
         var pinned: Bool
         var live = false
+        var small = false
     }
 
     init(
@@ -350,7 +351,10 @@ final class StripModel: StripActionHandler {
         for (items, pinned, live) in [(strip.live, false, true), (strip.pinned, true, false), (strip.recent, false, false)] {
             for item in items {
                 if let g = item.appGroup {
-                    result.append(StripSig(key: g.key, isActive: g.isActive, multi: g.hasMultiWindowLook, pinned: pinned, live: live))
+                    result.append(
+                        StripSig(
+                            key: g.key, isActive: g.isActive, multi: g.hasMultiWindowLook, pinned: pinned,
+                            live: live, small: strip.smallPinned.contains(item.id)))
                 } else {
                     result.append(StripSig(key: ItemKey(item.id), isActive: false, multi: false, pinned: false, live: live))
                 }
@@ -391,6 +395,7 @@ final class StripModel: StripActionHandler {
                 + "pinned=[\(pinned.map(\.key.rawValue).joined(separator: ","))] "
                 + "recent=[\(recent.map(\.key.rawValue).joined(separator: ","))] "
                 + "active=\(active) multi=[\(multi.joined(separator: ","))] "
+                + "small=[\(pinned.filter { strip.smallPinned.contains("app:" + $0.key.rawValue) }.map(\.key.rawValue).joined(separator: ","))] "
                 + "loose=[\(strip.loose.map(\.appID).joined(separator: ","))] "
                 + "fullscreen=[\(strip.pinned.compactMap(\.fullScreen).map { "\($0.appID):\($0.windowID)" }.joined(separator: ","))]")
     }
@@ -475,7 +480,10 @@ final class StripModel: StripActionHandler {
                 startsGroup: pinned && groupStarts.contains(index),
                 pileLayers: g.multiWindowCount == 2 ? 2 : 3,
                 isLive: live,
-                looks: appLooks(g.appIDs))
+                looks: appLooks(g.appIDs),
+                isSmall: pinned && strip.smallPinned.contains(id),
+                showsFullSizeToggle: pinned && settings.settings.shrinkIdlePins,
+                keepsFullSize: settings.keepsFullSize(g.key))
         }
         func fullScreenModel(_ id: String, _ window: FullScreenItem, startsGroup: Bool, live: Bool) -> StripItemViewModel {
             StripItemViewModel(
@@ -804,6 +812,12 @@ final class StripModel: StripActionHandler {
         else { return }
         log.write("MOVE \(key) down")
         settings.movePinned(key, after: neighbour)
+    }
+
+    func toggleFullSize(itemID: String) {
+        guard let key = key(of: itemID), settings.isPinned(key) else { return }
+        log.write("FULLSIZE \(key) \(settings.keepsFullSize(key) ? "off" : "on")")
+        settings.toggleFullSize(key)
     }
 
     // MARK: App actions

@@ -50,6 +50,8 @@ struct StripRootView: View {
             + (state.showsPermissionWarning ? ["sidestage.warning"] : [])
             + ["loose.top:\(state.looseAtTop)"]
             + ["gap:\(state.sectionSpacing):\(state.showsSectionDivider):\(state.itemSpacing)"]
+            // Rule 9a: an item turning small or back moves its neighbours.
+            + state.pinned.filter(\.isSmall).map { "small:" + $0.id }
     }
 
     /// Ids of the active items: changes here animate the highlight.
@@ -135,7 +137,8 @@ struct StripRootView: View {
 
     private var strip: some View {
         let iconSize = state.iconSize
-        return VStack(spacing: StripLayout.cellSpacing(iconGap: state.itemSpacing)) {
+        // Like a VStack, but small items (rule 9a) share a line two at a time.
+        return StripColumnLayout(spacing: StripLayout.cellSpacing(iconGap: state.itemSpacing)) {
             if state.showsPermissionWarning {
                 PermissionWarningView(iconSize: iconSize, handler: state.handler)
                     .transition(itemTransition)
@@ -151,6 +154,7 @@ struct StripRootView: View {
                         otherSpaceOpacity: state.otherSpaceOpacity,
                         showsSpaceNumber: state.showsSpaceNumbers,
                         onFrameChange: { [state] id, frame in state.itemFrames[id] = frame })
+                        .layoutValue(key: SmallCell.self, value: item.isSmall)
                         .transition(itemTransition)
                 }
             }
@@ -160,6 +164,15 @@ struct StripRootView: View {
         .padding(.vertical, StripLayout.contentPadding)
         .frame(width: StripLayout.panelWidth(iconSize: iconSize))
         .background(StripBackgroundView(style: state.background))
+        // The glass is drawn on a clear colour, which takes no clicks: without a hit layer a
+        // right click between the items fell through to the window behind. With no background
+        // the strip stays click-through there.
+        .background {
+            if state.background != .none {
+                RoundedRectangle(cornerRadius: StripLayout.backgroundCornerRadius)
+                    .fill(Color.black.opacity(0.001))
+            }
+        }
         // Nothing to show (an empty Space with other Spaces hidden): no empty pill either.
         .opacity(state.stripIsEmpty ? 0 : 1)
         .contextMenu { stripMenu }
@@ -194,11 +207,18 @@ struct HideHandleView: View {
         .accessibilityAddTraits(.isButton)
     }
 
+    /// The whole row is the click target (icon wide, about half an icon high); on hover a
+    /// rounded highlight appears behind the chevron and the chevron nudges toward the edge.
     private var chevron: some View {
-        Image(systemName: "chevron.left")
-            .font(.system(size: max(9, iconSize * 0.2), weight: .semibold))
-            .foregroundStyle(Color.gray.opacity(hovering ? 1 : 0.6))
-            .frame(width: iconSize, height: max(16, iconSize * 0.36))
+        let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+        return Image(systemName: "chevron.left")
+            .font(.system(size: max(12, iconSize * 0.28), weight: .bold))
+            .foregroundStyle(Color.primary.opacity(hovering ? 0.9 : 0.45))
+            .offset(x: hovering ? -3 : 0)
+            .frame(width: iconSize, height: max(26, iconSize * 0.56))
+            .background(shape.fill(Color.primary.opacity(hovering ? 0.14 : 0)))
+            .overlay(shape.strokeBorder(Color.primary.opacity(hovering ? 0.18 : 0), lineWidth: 0.5))
+            .animation(.easeOut(duration: 0.15), value: hovering)
     }
 
     private var tab: some View {

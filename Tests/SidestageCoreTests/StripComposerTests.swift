@@ -786,4 +786,81 @@ import Testing
         #expect(strip.pinned.map(\.id) == ["fullscreen:6"])
         #expect(keys(strip.recent) == ["a.app"])
     }
+
+    // MARK: - Idle pins (rule 9a)
+
+    private func shrinking(idleRank: Int = 2, fullSize: [ItemKey] = []) -> SidestageSettings {
+        SidestageSettings(
+            showOtherSpaces: false, shrinkIdlePins: true, idleRank: idleRank, fullSizePins: fullSize)
+    }
+
+    /// Items a…e with ranks a=0 … e=4 (stamps newest first).
+    private var ranked: (items: [AppGroupItem], stamps: [ItemKey: UInt64]) {
+        let apps: [AppID] = ["a", "b", "c", "d", "e"]
+        let items = apps.enumerated().map { item([$1], windowID: WindowID($0 + 1)) }
+        var stamps: [ItemKey: UInt64] = [:]
+        for (index, app) in apps.enumerated() { stamps[key(app)] = UInt64(10 - index) }
+        return (items, stamps)
+    }
+
+    private func small(
+        pinned: [ItemKey], settings: SidestageSettings, statuses: [AppID: AppStatus] = [:]
+    ) -> Set<String> {
+        StripComposer.compose(
+            items: ranked.items, snapshot: snapshot(), recencyStamps: ranked.stamps,
+            pinnedKeys: pinned, settings: settings, statuses: statuses
+        ).smallPinned
+    }
+
+    @Test func idlePinsStayFullSizeWhenTheSettingIsOff() {
+        var off = shrinking()
+        off.shrinkIdlePins = false
+        #expect(small(pinned: [key("c"), key("d")], settings: off).isEmpty)
+    }
+
+    @Test func neighbouringIdlePinsShrink() {
+        #expect(small(pinned: [key("a"), key("c"), key("d")], settings: shrinking()) == ["app:c", "app:d"])
+    }
+
+    @Test func aLoneIdlePinStaysFullSize() {
+        #expect(small(pinned: [key("c"), key("a"), key("d")], settings: shrinking()).isEmpty)
+    }
+
+    @Test func idleRankIsTheFirstIdlePlace() {
+        let result = small(pinned: [key("b"), key("c"), key("d"), key("e")], settings: shrinking(idleRank: 3))
+        #expect(result == ["app:d", "app:e"])
+    }
+
+    @Test func fullSizePinsBreakTheRun() {
+        let pins = [key("c"), key("d"), key("e")]
+        #expect(small(pinned: pins, settings: shrinking(fullSize: [key("c")])) == ["app:d", "app:e"])
+        #expect(small(pinned: pins, settings: shrinking(fullSize: [key("d")])).isEmpty)
+    }
+
+    @Test func anAppWithAStatusIsNotIdle() {
+        let statuses = ["d": live("attention", .normal)]
+        #expect(small(pinned: [key("c"), key("d"), key("e")], settings: shrinking(), statuses: statuses).isEmpty)
+    }
+
+    @Test func unstampedItemsRankByFrontOrder() {
+        let items = ["a", "b", "c", "d"].enumerated().map { item([$1], windowID: WindowID($0 + 1)) }
+        let strip = StripComposer.compose(
+            items: items, snapshot: snapshot(front: ["a", "b", "c", "d"]), recencyStamps: [:],
+            pinnedKeys: [key("a"), key("c"), key("d")], settings: shrinking())
+        #expect(strip.smallPinned == ["app:c", "app:d"])
+    }
+
+    @Test func runsDoNotCrossSpaceGroupsAndSkipActiveItems() {
+        var active = item(["c"])
+        active.isActive = true
+        let rankOf = [key("c"): 7, key("d"): 8, key("e"): 9]
+        let split = StripComposer.smallPinnedIDs(
+            pinned: [.appGroup(item(["d"])), .appGroup(item(["e"]))], groupStarts: [1],
+            rankOf: rankOf, settings: shrinking())
+        #expect(split.isEmpty)
+        let withActive = StripComposer.smallPinnedIDs(
+            pinned: [.appGroup(item(["d"])), .appGroup(active), .appGroup(item(["e"]))],
+            groupStarts: [], rankOf: rankOf, settings: shrinking())
+        #expect(withActive.isEmpty)
+    }
 }

@@ -81,6 +81,13 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
     public var apiAllowedOrigins: [String]
     /// Pinned item ranks; wrap in `RankStore(ranks:)` to read or edit the pinned order.
     public var pinnedRanks: [PinnedRank]
+    /// Rule 9a: idle pinned items next to each other shrink to half-size icons, two per row.
+    public var shrinkIdlePins: Bool
+    /// Rule 9a: a pinned item is idle from this place in the recency order on (0-based rank,
+    /// so 5 = not among the 5 most recently used); read through `effectiveIdleRank`.
+    public var idleRank: Int
+    /// Rule 9a: pinned items that never shrink.
+    public var fullSizePins: [ItemKey]
 
     public static let defaultMaxRecent = 3
     public static let defaultIconSize: Double = 48
@@ -92,6 +99,8 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
     public static let otherSpaceOpacityRange: ClosedRange<Double> = 0.2...1
     public static let defaultAPIPort = 47600
     public static let apiPortRange: ClosedRange<Int> = 1024...65535
+    public static let defaultIdleRank = 5
+    public static let idleRankRange: ClosedRange<Int> = 2...20
 
     public init(
         maxRecent: Int = SidestageSettings.defaultMaxRecent,
@@ -114,7 +123,10 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         apiEnabled: Bool = true,
         apiPort: Int = SidestageSettings.defaultAPIPort,
         apiAllowedOrigins: [String] = [],
-        pinnedRanks: [PinnedRank] = []
+        pinnedRanks: [PinnedRank] = [],
+        shrinkIdlePins: Bool = false,
+        idleRank: Int = SidestageSettings.defaultIdleRank,
+        fullSizePins: [ItemKey] = []
     ) {
         self.maxRecent = maxRecent
         self.showOtherSpaces = showOtherSpaces
@@ -137,6 +149,9 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         self.apiPort = apiPort
         self.apiAllowedOrigins = apiAllowedOrigins
         self.pinnedRanks = pinnedRanks
+        self.shrinkIdlePins = shrinkIdlePins
+        self.idleRank = idleRank
+        self.fullSizePins = fullSizePins
     }
 
     public static let `default` = SidestageSettings()
@@ -165,6 +180,11 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         return min(max(otherSpaceOpacity, range.lowerBound), range.upperBound)
     }
 
+    /// `idleRank` clamped to `idleRankRange`.
+    public var effectiveIdleRank: Int {
+        min(max(idleRank, SidestageSettings.idleRankRange.lowerBound), SidestageSettings.idleRankRange.upperBound)
+    }
+
     /// `apiPort` when it lies in `apiPortRange`, else the default port.
     public var effectiveAPIPort: Int {
         SidestageSettings.apiPortRange.contains(apiPort) ? apiPort : SidestageSettings.defaultAPIPort
@@ -174,7 +194,8 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         case maxRecent, showOtherSpaces, multiWindowClick, iconSize, background,
             itemSpacing, sectionSpacing, showSectionDivider, otherSpaceOpacity, showSpaceNumbers,
             showLooseWindows, looseWindowsPosition, showFullScreenWindows, stripAboveWindows, launchAtLogin,
-            detectCalls, micIgnoredApps, apiEnabled, apiPort, apiAllowedOrigins, pinnedRanks
+            detectCalls, micIgnoredApps, apiEnabled, apiPort, apiAllowedOrigins, pinnedRanks,
+            shrinkIdlePins, idleRank, fullSizePins
     }
 
     public init(from decoder: any Decoder) throws {
@@ -221,6 +242,10 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
             ?? d.apiAllowedOrigins
         let lossy = (try? c.decodeIfPresent([LossyPinnedRank].self, forKey: .pinnedRanks)) ?? []
         pinnedRanks = RankStore(ranks: lossy.compactMap(\.value)).ranks
+        shrinkIdlePins =
+            (try? c.decodeIfPresent(Bool.self, forKey: .shrinkIdlePins)) ?? d.shrinkIdlePins
+        idleRank = (try? c.decodeIfPresent(Int.self, forKey: .idleRank)) ?? d.idleRank
+        fullSizePins = (try? c.decodeIfPresent([ItemKey].self, forKey: .fullSizePins)) ?? d.fullSizePins
     }
 
     private struct LossyPinnedRank: Decodable {
@@ -253,5 +278,8 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         try c.encode(apiPort, forKey: .apiPort)
         try c.encode(apiAllowedOrigins, forKey: .apiAllowedOrigins)
         try c.encode(pinnedRanks, forKey: .pinnedRanks)
+        try c.encode(shrinkIdlePins, forKey: .shrinkIdlePins)
+        try c.encode(idleRank, forKey: .idleRank)
+        try c.encode(fullSizePins, forKey: .fullSizePins)
     }
 }

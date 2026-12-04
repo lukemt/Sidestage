@@ -183,4 +183,18 @@ import Testing
         let bad = try decode(#"{"looseWindowsPosition":"left","showLooseWindows":false}"#)
         #expect(bad.looseWindowsPosition == .top && !bad.showLooseWindows)
     }
+
+    @Test func idlePinSettingsRoundTripAndClamp() throws {
+        let d = SidestageSettings.default
+        #expect(!d.shrinkIdlePins && d.idleRank == 5 && d.fullSizePins.isEmpty)
+        var s = SidestageSettings(
+            shrinkIdlePins: true, idleRank: 7, fullSizePins: [ItemKey(appIDs: ["b", "a"])])
+        let data = try JSONEncoder().encode(s)
+        #expect(try JSONDecoder().decode(SidestageSettings.self, from: data) == s)
+        s.idleRank = 99
+        #expect(s.effectiveIdleRank == 20)
+        s.idleRank = 0
+        #expect(s.effectiveIdleRank == 2)
+        #expect(try decode(#"{"idleRank":"x","shrinkIdlePins":true}"#).idleRank == 5)
+    }
 }

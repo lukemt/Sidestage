@@ -117,13 +117,64 @@ public enum StripComposer {
             recent.append(.appGroup(item))
         }
 
+        // Rule 9a: idle pinned items next to each other are drawn small.
+        var smallPinned: Set<String> = []
+        if settings.shrinkIdlePins {
+            let ranked = recencySorted(
+                candidates, recencyStamps: recencyStamps, appFrontOrder: snapshot.appFrontOrder)
+            var rankOf: [ItemKey: Int] = [:]
+            for (index, item) in ranked.enumerated() where rankOf[item.key] == nil {
+                rankOf[item.key] = index
+            }
+            smallPinned = smallPinnedIDs(
+                pinned: pinned, groupStarts: pinnedGroupStarts, rankOf: rankOf,
+                settings: settings, statuses: statuses)
+        }
+
         var strip = Strip(
             live: live, pinned: pinned, recent: recent, pinnedGroupStarts: pinnedGroupStarts,
-            loose: loose)
+            loose: loose, smallPinned: smallPinned)
         for index in strip.live.indices { strip.live[index] = counted(strip.live[index], snapshot) }
         for index in strip.pinned.indices { strip.pinned[index] = counted(strip.pinned[index], snapshot) }
         for index in strip.recent.indices { strip.recent[index] = counted(strip.recent[index], snapshot) }
         return strip
+    }
+
+    /// Rule 9a: the pinned app items drawn small. An item is idle when its place in the recency
+    /// order (`rankOf`, 0 = most recent) is at least `settings.effectiveIdleRank`, it is not
+    /// active, none of its apps has a status and its key is not in `settings.fullSizePins`.
+    /// Within each Space group (bounded by `groupStarts`) every run of at least two consecutive
+    /// idle items is small; full-screen items are never idle and break a run.
+    public static func smallPinnedIDs(
+        pinned: [StripItem],
+        groupStarts: [Int],
+        rankOf: [ItemKey: Int],
+        settings: SidestageSettings,
+        statuses: [AppID: AppStatus] = [:]
+    ) -> Set<String> {
+        guard settings.shrinkIdlePins else { return [] }
+        let threshold = settings.effectiveIdleRank
+        let fullSize = Set(settings.fullSizePins)
+        func isIdle(_ item: StripItem) -> Bool {
+            guard let group = item.appGroup, !group.isActive, !fullSize.contains(group.key),
+                  !group.appIDs.contains(where: { statuses[$0] != nil }),
+                  let rank = rankOf[group.key]
+            else { return false }
+            return rank >= threshold
+        }
+        var result: Set<String> = []
+        var run: [String] = []
+        func flush() {
+            if run.count >= 2 { result.formUnion(run) }
+            run = []
+        }
+        let starts = Set(groupStarts)
+        for (index, item) in pinned.enumerated() {
+            if starts.contains(index) { flush() }
+            if isIdle(item) { run.append(item.id) } else { flush() }
+        }
+        flush()
+        return result
     }
 
     /// Rules 20 and 22: the live section, ordered by status start, oldest first (ties by app id).

@@ -127,6 +127,13 @@ struct SettingsView: View {
             }
 
             Section("Pinned items") {
+                Toggle("Shrink pins not used lately", isOn: $store.settings.shrinkIdlePins)
+                Stepper(
+                    "Shrink when not among the \(store.settings.effectiveIdleRank) most recent",
+                    value: $store.settings.idleRank,
+                    in: SidestageSettings.idleRankRange
+                )
+                .disabled(!store.settings.shrinkIdlePins)
                 if store.pinnedKeys.isEmpty {
                     Text("Right-click an item in the strip to pin it.")
                         .foregroundStyle(.secondary)
@@ -141,6 +148,7 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .frame(width: 440)
+        .frame(minHeight: 300, maxHeight: .infinity)
         .onAppear {
             launchEnabled = LaunchAtLogin.isEnabled
             originsText = store.settings.apiAllowedOrigins.joined(separator: ", ")
