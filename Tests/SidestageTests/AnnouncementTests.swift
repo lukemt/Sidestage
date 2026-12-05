@@ -270,6 +270,33 @@ struct AnnouncementTests {
         #expect(panel.isVisible == false)
         #expect(panel.ignoresMouseEvents == true)
         #expect(overlay.hostingView.acceptsFirstMouse(for: nil) == true)
+        let click = overlay.clickPanel
+        #expect(click.level == .statusBar)
+        #expect(click.canBecomeKey == false)
+        #expect(click.isVisible == false)
+        #expect(click.contentView?.acceptsFirstMouse(for: nil) == true)
+    }
+
+    /// The screen-sized panel never takes the mouse (it swallowed clicks all over the screen);
+    /// only the card-sized panel does, while the card is up.
+    @Test func onlyTheCardTakesClicks() throws {
+        let overlay = AnnouncementOverlay()
+        let content = AnnouncementContent(
+            appID: "a", appName: "App", text: "Hi", icon: NSImage(size: NSSize(width: 56, height: 56)))
+        let frame = try #require(overlay.show(content, reduceMotion: true))
+        #expect(overlay.panel.ignoresMouseEvents == true)
+        #expect(overlay.clickPanel.isVisible == true)
+        #expect(overlay.clickPanel.frame == frame)
+        #expect(overlay.clickPanel.frame.width < overlay.panel.frame.width)
+        overlay.fade(duration: 0.1)
+        #expect(overlay.clickPanel.isVisible == false)
+        _ = overlay.show(content, reduceMotion: true)
+        overlay.fly(to: CGRect(x: 0, y: 0, width: 10, height: 10), duration: 0.1)
+        #expect(overlay.clickPanel.isVisible == false)
+        _ = overlay.show(content, reduceMotion: true)
+        overlay.hide()
+        #expect(overlay.clickPanel.isVisible == false)
+        #expect(overlay.panel.isVisible == false)
     }
 
     @Test func cardWrapsLongTextAtItsMaximumWidth() {

@@ -1,7 +1,8 @@
-// The announcement panel (rule 24): a transparent, click-through panel the size of the strip's
-// screen, in which SwiftUI draws one glass card and animates it — appearing, flying into the
-// strip item, fading. The card is the only drawn part, so clicks anywhere else fall through to
-// the windows below, as they do on the strip panel.
+// The announcement panel (rule 24): a transparent panel the size of the strip's screen, in
+// which SwiftUI draws one glass card and animates it — appearing, flying into the strip item,
+// fading. That panel always ignores the mouse: a screen-sized window that takes mouse events
+// swallows clicks even where it draws nothing. Clicks on the card land on a second, invisible
+// panel of the card's size above it, there only while the card is showing.
 
 import AppKit
 import Observation
@@ -28,6 +29,16 @@ final class AnnouncementPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
+/// Takes the clicks on the card: an invisible view in a panel of the card's size.
+final class AnnouncementClickView: NSView {
+    var onClick: (() -> Void)?
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) {}
+    override func mouseUp(with event: NSEvent) {
+        if bounds.contains(convert(event.locationInWindow, from: nil)) { onClick?() }
+    }
+}
+
 /// What the overlay view draws; positions are in the panel's flipped (top-left) coordinates.
 @MainActor
 @Observable
@@ -37,7 +48,6 @@ final class AnnouncementViewState {
     var center: CGPoint = .zero
     var scale: CGFloat = 1
     var opacity: Double = 1
-    @ObservationIgnored var onClick: (() -> Void)?
 }
 
 /// The card: app icon, app name small above, the message large.
@@ -82,8 +92,6 @@ struct AnnouncementOverlayView: View {
             if let content = state.content {
                 AnnouncementCardView(content: content)
                     .frame(width: state.cardSize.width, height: state.cardSize.height)
-                    .contentShape(.rect(cornerRadius: AnnouncementLayout.cornerRadius))
-                    .onTapGesture { state.onClick?() }
                     .scaleEffect(state.scale)
                     .opacity(state.opacity)
                     .position(state.center)
@@ -99,9 +107,12 @@ final class AnnouncementOverlay: AnnouncementDisplay {
     let panel: AnnouncementPanel
     let state = AnnouncementViewState()
     let hostingView: FirstMouseHostingView<AnnouncementOverlayView>
+    /// The invisible panel over the card that takes its clicks.
+    let clickPanel: AnnouncementPanel
+    private let clickView = AnnouncementClickView()
     var onClick: (() -> Void)? {
-        get { state.onClick }
-        set { state.onClick = newValue }
+        get { clickView.onClick }
+        set { clickView.onClick = newValue }
     }
     /// The screen the card is shown on: the strip's screen (the primary display).
     private let screen: () -> NSScreen?
@@ -128,6 +139,34 @@ final class AnnouncementOverlay: AnnouncementDisplay {
         panel.becomesKeyOnlyIfNeeded = true
         panel.ignoresMouseEvents = true
         panel.contentView = hostingView
+
+        clickPanel = AnnouncementPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 100, height: 100),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered, defer: true)
+        clickPanel.level = .statusBar
+        clickPanel.collectionBehavior = panel.collectionBehavior
+        clickPanel.hidesOnDeactivate = false
+        clickPanel.canHide = false
+        clickPanel.isOpaque = false
+        // Not quite clear: the window server lets clicks through fully transparent pixels.
+        clickPanel.backgroundColor = NSColor(white: 0, alpha: 0.001)
+        clickPanel.hasShadow = false
+        clickPanel.isMovable = false
+        clickPanel.animationBehavior = .none
+        clickPanel.isReleasedWhenClosed = false
+        clickPanel.becomesKeyOnlyIfNeeded = true
+        clickPanel.contentView = clickView
+    }
+
+    /// Takes the card's clicks, or stops taking them.
+    private func setClickable(_ frame: CGRect?) {
+        if let frame {
+            clickPanel.setFrame(frame, display: false)
+            clickPanel.orderFrontRegardless()
+        } else {
+            clickPanel.orderOut(nil)
+        }
     }
 
     /// The card's size for `content`: the text wraps at `textMaxWidth`.
@@ -150,8 +189,8 @@ final class AnnouncementOverlay: AnnouncementDisplay {
         state.opacity = 0
         state.content = content
         hostingView.layoutSubtreeIfNeeded()
-        panel.ignoresMouseEvents = false
         panel.orderFrontRegardless()
+        setClickable(frame)
         // Next turn of the run loop, so the start values are on screen before they animate.
         DispatchQueue.main.async { [state] in
             withAnimation(reduceMotion ? .easeOut(duration: 0.25) : .spring(duration: 0.25, bounce: 0.2)) {
@@ -163,7 +202,7 @@ final class AnnouncementOverlay: AnnouncementDisplay {
     }
 
     func fly(to rect: CGRect, duration: TimeInterval) {
-        panel.ignoresMouseEvents = true
+        setClickable(nil)
         let origin = panel.frame
         let scale = state.cardSize.width > 0 ? rect.width / state.cardSize.width : 0.05
         withAnimation(.easeIn(duration: duration)) {
@@ -176,14 +215,14 @@ final class AnnouncementOverlay: AnnouncementDisplay {
     }
 
     func fade(duration: TimeInterval) {
-        panel.ignoresMouseEvents = true
+        setClickable(nil)
         withAnimation(.easeOut(duration: duration)) {
             state.opacity = 0
         }
     }
 
     func hide() {
-        panel.ignoresMouseEvents = true
+        setClickable(nil)
         panel.orderOut(nil)
         state.content = nil
     }
