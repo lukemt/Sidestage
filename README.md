@@ -43,8 +43,9 @@ To update, pull and run `scripts/run.sh` again.
 - **One group per desktop**, in the order of the desktops in Mission Control: first the
   items you pinned, then that desktop's other items, most recently used there first, up to
   a limit you set. An app with windows on several desktops shows up in each of their groups.
-- **Apps on other desktops**: drawn dimmed. A click goes to that desktop.
-- **Idle items** (optional): items you have not used lately shrink to half-size icons, two
+- **Apps on other desktops**: a click goes to that desktop. They can be drawn dimmed and
+  with a desktop number (Settings).
+- **Idle items**: items you have not used lately shrink to half-size icons, two
   per line.
 - **Stack look**: an app with several windows is drawn as a small pile. A click opens
   App Exposé or a window list.
@@ -55,9 +56,9 @@ To update, pull and run `scripts/run.sh` again.
   or the settings window of a menu-bar app, appear as glowing outlines above or below the
   strip. A click brings the window forward.
 
-- **Live section** (very top): an app in a call moves here for as long as the call lasts, so
-  it cannot drop out of the strip. Sidestage notices a call by the app holding the microphone.
-  With "Move apps in a call to the top" off, the app stays where it is and glows there.
+- **Calls**: an app in a call glows red where it is and stays in the strip for as long as the
+  call lasts. Sidestage notices a call by the app holding the microphone. With "Move apps in
+  a call to the top" on, the app moves to the **live section** (very top) instead.
   An app that plays sound glows yellow where it is and stays in the strip while it plays.
   While something records or shares your screen the strip turns purple, and announcements
   only mark the app's icon instead of showing their text.
@@ -67,7 +68,7 @@ An item is one app icon, or several when a stage holds windows of several apps.
 Without Stage Manager there are no stages: each app on the desktop is one item and the
 frontmost app is highlighted.
 On a full-screen app the strip floats over it: the app's own item is highlighted, everything
-else is shown dimmed as on another desktop.
+else is shown as on another desktop.
 
 ## Use
 

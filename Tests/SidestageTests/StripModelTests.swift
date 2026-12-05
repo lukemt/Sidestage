@@ -75,6 +75,9 @@ import Testing
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         settings = SettingsStore(fileURL: dir.appendingPathComponent("settings.json"))
         settings.settings.multiWindowClick = mode
+        // Not the defaults: three recent items and calls at the top, as these tests were written for.
+        settings.settings.maxRecent = 3
+        settings.settings.callsAtTop = true
         let services = StripServices(
             inventory: inventory, stageReader: reader, frontOrder: front,
             activator: activator, expose: expose, events: events)

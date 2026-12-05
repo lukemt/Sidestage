@@ -95,13 +95,13 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
     /// Rule 9a: pinned items that never shrink.
     public var fullSizePins: [ItemKey]
 
-    public static let defaultMaxRecent = 3
+    public static let defaultMaxRecent = 2
     public static let defaultIconSize: Double = 48
     public static let defaultItemSpacing: Double = 2
     public static let itemSpacingRange: ClosedRange<Double> = 0...24
     public static let defaultSectionSpacing: Double = 24
     public static let sectionSpacingRange: ClosedRange<Double> = 0...32
-    public static let defaultOtherSpaceOpacity: Double = 0.75
+    public static let defaultOtherSpaceOpacity: Double = 1
     public static let otherSpaceOpacityRange: ClosedRange<Double> = 0.2...1
     public static let defaultAPIPort = 47600
     public static let apiPortRange: ClosedRange<Int> = 1024...65535
@@ -126,14 +126,14 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         launchAtLogin: Bool = false,
         detectCalls: Bool = true,
         detectSound: Bool = true,
-        callsAtTop: Bool = true,
+        callsAtTop: Bool = false,
         detectScreenSharing: Bool = true,
         micIgnoredApps: [AppID] = [],
         apiEnabled: Bool = true,
         apiPort: Int = SidestageSettings.defaultAPIPort,
         apiAllowedOrigins: [String] = [],
         pinnedRanks: [PinnedRank] = [],
-        shrinkIdlePins: Bool = false,
+        shrinkIdlePins: Bool = true,
         idleRank: Int = SidestageSettings.defaultIdleRank,
         fullSizePins: [ItemKey] = []
     ) {

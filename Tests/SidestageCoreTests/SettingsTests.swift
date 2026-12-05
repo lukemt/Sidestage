@@ -14,7 +14,7 @@ import Testing
     /// What a first launch without a settings file shows.
     @Test func defaultValues() throws {
         let s = try decode("{}")
-        #expect(s.maxRecent == 3)
+        #expect(s.maxRecent == 2)
         #expect(s.showOtherSpaces)
         #expect(s.multiWindowClick == .automatic)
         #expect(s.iconSize == 48)
@@ -22,20 +22,21 @@ import Testing
         #expect(s.itemSpacing == 2)
         #expect(s.sectionSpacing == 24)
         #expect(!s.showSectionDivider)
-        #expect(s.otherSpaceOpacity == 0.75)
+        #expect(s.otherSpaceOpacity == 1)
         #expect(!s.showSpaceNumbers)
         #expect(s.showLooseWindows)
         #expect(s.looseWindowsPosition == .top)
         #expect(!s.launchAtLogin)
         #expect(s.detectCalls)
         #expect(s.detectSound)
-        #expect(s.callsAtTop)
+        #expect(!s.callsAtTop)
         #expect(s.detectScreenSharing)
         #expect(s.micIgnoredApps.isEmpty)
         #expect(s.apiEnabled)
         #expect(s.apiPort == 47600)
         #expect(s.apiAllowedOrigins.isEmpty)
         #expect(s.pinnedRanks.isEmpty)
+        #expect(s.shrinkIdlePins)
     }
 
     @Test func statusSettingsRoundTripClampAndFallBack() throws {
@@ -54,7 +55,7 @@ import Testing
         // Settings written before these fields existed.
         let old = try decode(#"{"maxRecent":5,"showLooseWindows":false}"#)
         #expect(old.detectSound)
-        #expect(old.callsAtTop)
+        #expect(!old.callsAtTop)
         #expect(old.detectScreenSharing)
         #expect(old.maxRecent == 5 && old.detectCalls && old.apiEnabled && old.apiPort == 47600)
         #expect(old.micIgnoredApps.isEmpty && old.apiAllowedOrigins.isEmpty)
@@ -149,7 +150,7 @@ import Testing
     }
 
     @Test func otherSpaceLookSettingsRoundTripAndClamp() throws {
-        #expect(SidestageSettings.default.otherSpaceOpacity == 0.75)
+        #expect(SidestageSettings.default.otherSpaceOpacity == 1)
         #expect(!SidestageSettings.default.showSpaceNumbers)
         var s = SidestageSettings(otherSpaceOpacity: 0.85, showSpaceNumbers: true)
         let data = try JSONEncoder().encode(s)
@@ -159,9 +160,9 @@ import Testing
         s.otherSpaceOpacity = 0
         #expect(s.effectiveOtherSpaceOpacity == 0.2)
         s.otherSpaceOpacity = .infinity
-        #expect(s.effectiveOtherSpaceOpacity == 0.75)
+        #expect(s.effectiveOtherSpaceOpacity == 1)
         let bad = try decode(#"{"otherSpaceOpacity":"faint","showSpaceNumbers":"no"}"#)
-        #expect(bad.otherSpaceOpacity == 0.75 && !bad.showSpaceNumbers)
+        #expect(bad.otherSpaceOpacity == 1 && !bad.showSpaceNumbers)
     }
 
     @Test func itemSpacingRoundTripAndClamp() throws {
@@ -192,7 +193,7 @@ import Testing
 
     @Test func idlePinSettingsRoundTripAndClamp() throws {
         let d = SidestageSettings.default
-        #expect(!d.shrinkIdlePins && d.idleRank == 5 && d.fullSizePins.isEmpty)
+        #expect(d.shrinkIdlePins && d.idleRank == 5 && d.fullSizePins.isEmpty)
         var s = SidestageSettings(
             shrinkIdlePins: true, idleRank: 7, fullSizePins: [ItemKey(appIDs: ["b", "a"])])
         let data = try JSONEncoder().encode(s)

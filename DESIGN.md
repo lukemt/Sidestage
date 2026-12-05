@@ -87,7 +87,7 @@ windows never seen on the current Space (only if the cache proves too thin).
    there. A group is its **pinned items** (key pinned, the user's fixed order, not counted
    toward the cap; "move up / down" stays inside the group), then its **recency tail**
    (rule 10). Pinning an item pins its key, so the app is pinned in every group it is in.
-9a. **Idle items**, setting `shrinkIdlePins` (default off): every item outside the live section
+9a. **Idle items**, setting `shrinkIdlePins` (default on): every item outside the live section
     has a place in the recency order of rule 8 (0 = most recent). An app item is idle when its
     place is at least `idleRank` (default 5, 2–20), it is not active, none of its apps has a
     status (rule 19) and its key is not in `fullSizePins` (context menu "Keep Full Size").
@@ -98,15 +98,15 @@ windows never seen on the current Space (only if the cache proves too thin).
     small icon is clicked like any item (rules 14–16), becomes the most recent and so grows
     back; it shrinks again once it has fallen back to `idleRank`.
 10. **Recency tail**: a desktop's other items in its recency order (rule 8), capped at
-    `maxRecent` per desktop (default 3). There is no separate recent part.
+    `maxRecent` per desktop (default 2). There is no separate recent part.
 10a. **Section gap**: the live section and each desktop group are separated by a gap of
     `sectionSpacing` points (default 24, 0–32), with a thin line in it when `showSectionDivider`
     is on (default off).
 11. Pinned order is stored as a fractional rank per item key; inserting between two neighbours
     takes the midpoint, with renumbering when precision runs out.
 12. Other Spaces, setting `showOtherSpaces` (default on). Off: only the current Space, one
-    group. On: every desktop with windows gets its group (rule 9); its items are drawn dimmed
-    with a desktop-number badge, and an app whose windows here are all minimized gets one too.
+    group. On: every desktop with windows gets its group (rule 9); its items are drawn at
+    `otherSpaceOpacity` with a desktop-number badge (`showSpaceNumbers`), and an app whose windows here are all minimized gets one too.
     Such an item has the multi-window look only when the app has more than one window on that
     desktop; with one window a click activates it directly (the system switches Space), with
     more the chooser lists that desktop's windows only. Stages on other Spaces cannot be read,
@@ -186,7 +186,7 @@ windows never seen on the current Space (only if the cache proves too thin).
 25. **Calls**, setting `detectCalls` (default on): a regular app that holds the microphone,
     unless it is in `micIgnoredApps`, gets the status `call` with prominence `top` (source `mic`), until 2 s after it
     lets the microphone go. On a full-screen Space the live section is shown too (rule 13).
-    Setting `callsAtTop` (default on); off, every `call` status asking for `top` is placed as
+    Setting `callsAtTop` (default off); off, every `call` status asking for `top` is placed as
     `keep`, whoever set it (the detector, or a helper through the API): the app glows in place
     and stays in the list. Other states asking for `top` are not affected.
     **Sound**, setting `detectSound` (default on): a regular app with an audio output stream
@@ -241,7 +241,7 @@ windows never seen on the current Space (only if the cache proves too thin).
 `background` (`glass` / `plain` / `none`), `itemSpacing` (distance between icon squares, 0–24, default 2; below 8 the active item
 keeps the room its highlight needs and its neighbours move aside), `sectionSpacing`,
 `showSectionDivider`,
-`otherSpaceOpacity` (0.2–1, default 0.75), `showSpaceNumbers` (default off),
+`otherSpaceOpacity` (0.2–1, default 1), `showSpaceNumbers` (default off),
 `showLooseWindows`, `looseWindowsPosition` (`top` / `bottom`), `showFullScreenWindows`,
 `stripAboveWindows` (default on: the panel at the floating level, above app windows, which
 without Stage Manager would cover it; off: just above the desktop icons, beneath every window),

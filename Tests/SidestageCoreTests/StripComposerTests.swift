@@ -73,7 +73,7 @@ import Testing
         snapshot: SystemSnapshot = SystemSnapshot(currentSpaceID: Self.currentSpace),
         stamps: [ItemKey: UInt64] = [:],
         pinned: [ItemKey] = [],
-        settings: SidestageSettings = .default
+        settings: SidestageSettings = SidestageSettings(maxRecent: 3)
     ) -> (pinnedItems: [String], tailItems: [String]) {
         let strip = StripComposer.compose(
             items: items,
@@ -201,12 +201,12 @@ import Testing
 
     // MARK: - Recent section cap (rule 10)
 
-    @Test func recentIsCappedAtDefaultThreeWithSevenItems() {
+    @Test func recentIsCappedAtDefaultTwoWithSevenItems() {
         let items = (1...7).map { item(["app\($0).app"]) }
         let stamps = Dictionary(uniqueKeysWithValues: (1...7).map { (key("app\($0).app"), UInt64($0)) })
-        let result = composeKeys(items: items, stamps: stamps)
-        #expect(SidestageSettings.defaultMaxRecent == 3)
-        #expect(result.tailItems == ["app7.app", "app6.app", "app5.app"])
+        let result = composeKeys(items: items, stamps: stamps, settings: .default)
+        #expect(SidestageSettings.defaultMaxRecent == 2)
+        #expect(result.tailItems == ["app7.app", "app6.app"])
     }
 
     @Test func capOfZeroLeavesRecentEmptyAndPinnedShown() {

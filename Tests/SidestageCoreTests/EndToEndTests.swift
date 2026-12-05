@@ -16,7 +16,8 @@ private func win(_ id: WindowID, _ app: String, order: Int, space: SpaceID = 1,
 
 private struct Pipeline {
     var engine = StripEngine()
-    var settings = SidestageSettings()
+    // Not the defaults: three recent items and calls at the top, as these tests were written for.
+    var settings = SidestageSettings(maxRecent: 3, callsAtTop: true)
     var ranks: RankStore {
         get { RankStore(ranks: settings.pinnedRanks) }
         set { settings.pinnedRanks = newValue.ranks }
