@@ -66,6 +66,23 @@ final class APIRouter {
     }
 
     func handle(_ request: HTTPRequest) async -> HTTPResponse {
+        // Spike S14/S15 (SpacesDragSpike.swift): run one command in this process, which has the
+        // Accessibility grant. Body: a JSON array of the command's words. Never from a web page.
+        if request.pathSegments == ["v1", "debug", "spike-spaces"], request.method == "POST",
+           request.header("Origin") == nil, Self.isAuthorized(request.header("Authorization"), token: token) {
+            guard let args = try? JSONDecoder().decode([String].self, from: request.body) else {
+                return .error(400, "body must be a JSON array of strings")
+            }
+            log?.write("SPIKE spike-spaces \(args.joined(separator: " "))")
+            let lines = await Task.detached { () -> [String] in
+                var lines: [String] = []
+                SpacesDragSpike.run(args) { lines.append($0) }
+                return lines
+            }.value
+            return HTTPResponse(
+                status: 200, headers: ["Content-Type": "text/plain; charset=utf-8"],
+                body: Data((lines.joined(separator: "\n") + "\n").utf8))
+        }
         let origin = request.header("Origin")
         var response = route(request, origin: origin)
         // Browsers may read the answer only when the origin is allowed.
