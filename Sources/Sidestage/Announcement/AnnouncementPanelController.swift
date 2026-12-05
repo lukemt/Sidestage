@@ -75,6 +75,7 @@ final class AnnouncementPanelController: AnnouncementPresenting {
     private let openURL: (URL) -> Void
     private let activateApp: (AppID) -> Void
     private let reduceMotion: () -> Bool
+    private let screenShared: () -> Bool
     private let log: Log?
     private var cancelTimer: (() -> Void)?
 
@@ -88,6 +89,7 @@ final class AnnouncementPanelController: AnnouncementPresenting {
         openURL: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) },
         activateApp: @escaping (AppID) -> Void = { AppIdentity.runningApplication(for: $0)?.activate() },
         reduceMotion: @escaping () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion },
+        screenShared: (() -> Bool)? = nil,
         log: Log? = nil
     ) {
         self.statusCenter = statusCenter
@@ -99,6 +101,7 @@ final class AnnouncementPanelController: AnnouncementPresenting {
         self.openURL = openURL
         self.activateApp = activateApp
         self.reduceMotion = reduceMotion
+        self.screenShared = screenShared ?? { [weak statusCenter] in statusCenter?.isScreenShared ?? false }
         self.log = log
         display.onClick = { [weak self] in self?.click() }
     }
@@ -167,13 +170,25 @@ final class AnnouncementPanelController: AnnouncementPresenting {
     // MARK: Timeline
 
     private func showNext() {
-        guard phase == .idle, let next = Self.dequeue(waiting) else { return }
-        let announcement = next.next
-        waiting = next.rest
-        // The mark first: an app without windows then gets a status item to fly to (rule 22).
-        statusCenter.set(
-            AppStatus(state: "attention", prominence: .keep, open: announcement.open?.absoluteString, startedAt: now()),
-            for: announcement.appID, source: .announce)
+        while phase == .idle, let next = Self.dequeue(waiting) {
+            let announcement = next.next
+            waiting = next.rest
+            // The mark first: an app without windows then gets a status item to fly to (rule 22).
+            statusCenter.set(
+                AppStatus(
+                    state: "attention", prominence: .keep, open: announcement.open?.absoluteString,
+                    startedAt: now()),
+                for: announcement.appID, source: .announce)
+            // Rule 28: while the screen is shared the mark is all there is; nobody reads the text.
+            if screenShared() {
+                log?.write("ANNOUNCE mark-only app=\(announcement.appID) reason=screen-shared waiting=\(waiting.count)")
+                continue
+            }
+            show(announcement)
+        }
+    }
+
+    private func show(_ announcement: Announcement) {
         let frame = display.show(content(announcement), reduceMotion: reduceMotion())
         phase = .showing(announcement, frame: frame)
         log?.write(
@@ -201,6 +216,18 @@ final class AnnouncementPanelController: AnnouncementPresenting {
             display.fade(duration: Self.fadeDuration)
             cancelTimer = schedule(Self.fadeDuration) { [weak self] in self?.finish() }
         }
+    }
+
+    /// Rule 28: the screen is shared from now on. The panel on screen goes at once (its mark
+    /// stays); the waiting ones then only set their marks.
+    func screenShareChanged() {
+        guard screenShared(), case .showing(let announcement, _) = phase else { return }
+        cancelTimer?()
+        cancelTimer = nil
+        phase = .leaving(announcement)
+        log?.write("ANNOUNCE fade app=\(announcement.appID) reason=screen-shared")
+        display.fade(duration: Self.clickFadeDuration)
+        cancelTimer = schedule(Self.clickFadeDuration) { [weak self] in self?.finish() }
     }
 
     private func finish() {

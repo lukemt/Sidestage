@@ -104,7 +104,7 @@ struct StatusLayerModifier: ViewModifier {
                 .foregroundStyle(.white)
                 .padding(.horizontal, diameter * 0.18)
                 .frame(minWidth: diameter, minHeight: diameter)
-                .background(Capsule().fill(StatusColor.red.color))
+                .background(Capsule().fill(StatusColor.blue.color))
                 .overlay(Capsule().stroke(Color.white.opacity(0.85), lineWidth: 1))
                 .fixedSize()
                 .shadow(color: .black.opacity(0.3), radius: 1, y: 0.5)

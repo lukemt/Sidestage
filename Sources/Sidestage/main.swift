@@ -20,6 +20,13 @@ if CommandLine.arguments.contains("--dump-rejected") || CommandLine.arguments.co
     exit(0)
 }
 
+if let index = CommandLine.arguments.firstIndex(of: "--dump-ax") {
+    let arguments = CommandLine.arguments
+    let rest = Array(arguments[(index + 1)...])
+    AXDump.run(filter: rest.first ?? "com.google.Chrome", windowIDs: rest.dropFirst().compactMap { UInt32($0) })
+    exit(0)
+}
+
 MainActor.assumeIsolated {
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)

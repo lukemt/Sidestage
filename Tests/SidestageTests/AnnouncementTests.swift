@@ -44,6 +44,7 @@ struct AnnouncementTests {
         var opened: [URL] = []
         var activated: [AppID] = []
         var reduceMotion = false
+        var screenShared = false
         var controller: AnnouncementPanelController!
 
         init() {
@@ -56,7 +57,8 @@ struct AnnouncementTests {
                 schedule: { [unowned self] in self.clock.schedule($0, $1) },
                 openURL: { [unowned self] in self.opened.append($0) },
                 activateApp: { [unowned self] in self.activated.append($0) },
-                reduceMotion: { [unowned self] in self.reduceMotion })
+                reduceMotion: { [unowned self] in self.reduceMotion },
+                screenShared: { [unowned self] in self.screenShared })
         }
 
         func announce(_ app: AppID, _ text: String, seconds: TimeInterval = 5, open: String? = nil) {
@@ -171,6 +173,43 @@ struct AnnouncementTests {
         #expect(rig.activated == ["b"])
         #expect(rig.opened.count == 1)
         #expect(rig.center.status(of: "b", source: .announce) == nil)
+    }
+
+    @Test func whileTheScreenIsSharedOnlyTheMarkIsSet() {
+        let rig = Rig()
+        rig.screenShared = true
+        rig.announce("A", "secret", open: "https://example.com/a")
+        rig.announce("B", "more")
+        #expect(rig.display.calls.isEmpty)
+        #expect(rig.controller.phase == .idle)
+        #expect(rig.controller.waiting.isEmpty)
+        #expect(rig.center.status(of: "A", source: .announce)?.state == "attention")
+        #expect(rig.center.status(of: "A", source: .announce)?.open == "https://example.com/a")
+        #expect(rig.center.status(of: "B", source: .announce) != nil)
+        // Sharing over: the next one shows as usual.
+        rig.screenShared = false
+        rig.controller.screenShareChanged()
+        rig.announce("C", "hello")
+        #expect(rig.display.shown == ["hello"])
+    }
+
+    @Test func thePanelGoesWhenSharingStartsAndTheWaitingOnesOnlyMark() {
+        let rig = Rig()
+        rig.announce("A", "first")
+        rig.announce("B", "second")
+        #expect(rig.display.shown == ["first"])
+        rig.screenShared = true
+        rig.controller.screenShareChanged()
+        #expect(rig.display.calls.last == .fade(duration: AnnouncementPanelController.clickFadeDuration))
+        rig.clock.advance(AnnouncementPanelController.clickFadeDuration + 0.01)
+        #expect(rig.display.calls.last == .hide)
+        #expect(rig.display.shown == ["first"])
+        #expect(rig.controller.phase == .idle)
+        #expect(rig.center.status(of: "A", source: .announce) != nil)
+        #expect(rig.center.status(of: "B", source: .announce) != nil)
+        // The timer of the faded panel is gone.
+        rig.clock.advance(10)
+        #expect(rig.display.shown == ["first"])
     }
 
     @Test func queueIsCapped() {

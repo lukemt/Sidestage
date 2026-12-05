@@ -146,6 +146,8 @@ final class StripViewState {
     /// Icon edge length in points (settings.iconSize, clamped to `StripLayout.iconSizeRange`).
     var iconSize: Double = SidestageSettings.defaultIconSize
     var background: StripBackground = .glass
+    /// Rule 28: something records or shares the screen; the background is tinted.
+    var isScreenShared = false
     /// Distance in points between the icon squares of neighbouring items (0 = touching).
     var itemSpacing: Double = SidestageSettings.defaultItemSpacing
     /// Height in points of the gap between sections.

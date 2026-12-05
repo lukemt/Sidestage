@@ -86,20 +86,27 @@ struct SettingsView: View {
             }
 
             Section("Status and calls") {
-                Toggle("Show apps using the microphone at the top", isOn: $store.settings.detectCalls)
+                Toggle("Highlight apps using the microphone", isOn: $store.settings.detectCalls)
+                Toggle("Move apps in a call to the top", isOn: $store.settings.callsAtTop)
+                Toggle("Highlight apps playing sound", isOn: $store.settings.detectSound)
                 ForEach(store.settings.micIgnoredApps, id: \.self) { appID in
                     AppRow(appID: appID, help: "Show again") {
                         store.settings.micIgnoredApps.removeAll { $0 == appID }
                     }
                 }
-                .disabled(!store.settings.detectCalls)
+                .disabled(!detectsAudio)
                 HStack {
                     TextField("Never show this app (bundle id)", text: $newIgnoredApp)
                         .onSubmit(addIgnoredApp)
                     Button("Add", action: addIgnoredApp)
                         .disabled(newIgnoredApp.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
-                .disabled(!store.settings.detectCalls)
+                .disabled(!detectsAudio)
+
+                Toggle("Tint the strip while the screen is shared", isOn: $store.settings.detectScreenSharing)
+                Text("Announcements then only mark the app's icon, without text.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
 
                 Toggle("Accept status from apps", isOn: $store.settings.apiEnabled)
                 Group {
@@ -155,6 +162,8 @@ struct SettingsView: View {
         }
         .onDisappear(perform: applyOrigins)
     }
+
+    private var detectsAudio: Bool { store.settings.detectCalls || store.settings.detectSound }
 
     private func addIgnoredApp() {
         let appID = newIgnoredApp.trimmingCharacters(in: .whitespaces)

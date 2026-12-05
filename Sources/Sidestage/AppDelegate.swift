@@ -18,7 +18,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private(set) var apiRouter: APIRouter?
     private var apiServer: LocalHTTPServer?
     private var apiServerPort: Int?
-    private var micSource: SystemMicrophoneUsageSource?
+    private var micSource: SystemAudioUsageSource?
+    private var screenSource: SystemScreenShareSource?
     private var announcements: AnnouncementPanelController?
     // Rule 27: programs in the Helpers folders.
     private var helpers: HelperLauncher?
@@ -85,7 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panelController.contentDidChange()
 
         // Rule 25: calls from the microphone.
-        let micSource = SystemMicrophoneUsageSource()
+        let micSource = SystemAudioUsageSource()
         self.micSource = micSource
         statusCenter.attach(mic: micSource, settings: settings)
         // The local API; `apiRouter.announcementPresenter` shows announcements (rule 24).
@@ -103,6 +104,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             icons: icons, log: log)
         self.announcements = announcements
         apiRouter?.announcementPresenter = announcements
+        // Rule 28: the strip is tinted and announcements stay small while the screen is shared.
+        statusCenter.onScreenShareChange = { [weak model, weak announcements] shared in
+            model?.state.isScreenShared = shared
+            announcements?.screenShareChanged()
+        }
+        let screenSource = SystemScreenShareSource()
+        self.screenSource = screenSource
+        statusCenter.attach(screen: screenSource, settings: settings)
         updateAPIServer(settings.settings)
         settings.addObserver { [weak self] in self?.updateAPIServer($0) }
 
@@ -162,6 +171,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         helpers?.stop()
         apiServer?.stop()
         statusCenter?.detachMic()
+        statusCenter?.detachScreen()
         model?.stop()
         Log.shared.write("QUIT")
         Log.shared.flush()

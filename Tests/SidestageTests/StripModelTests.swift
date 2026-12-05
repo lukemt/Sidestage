@@ -633,7 +633,7 @@ struct StripModelTests {
         rig.model.statusCenter.set(call(.keep, state: "attention"), for: "Z", source: .api)
         #expect(rig.model.state.live.map(\.id) == ["status:Z"])
         #expect(rig.model.state.live.first?.isStatusItem == true)
-        #expect(rig.model.state.live.first?.look(at: 0)?.badge == .dot(.red))
+        #expect(rig.model.state.live.first?.look(at: 0)?.badge == .dot(.blue))
         rig.model.click(itemID: "status:Z", anchor: .zero)
         #expect(launched == ["Z"])
         #expect(opened.isEmpty)

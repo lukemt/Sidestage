@@ -47,6 +47,7 @@ public enum PrivateAPI {
     // MARK: Prototypes
 
     typealias MainConnectionIDFn = @convention(c) () -> CGSConnectionID
+    typealias IsScreenWatcherPresentFn = @convention(c) () -> Bool
     typealias GetActiveSpaceFn = @convention(c) (CGSConnectionID) -> UInt64
     typealias CopyManagedDisplaySpacesFn = @convention(c) (CGSConnectionID) -> Unmanaged<CFArray>?
     typealias CopyWindowsWithOptionsAndTagsFn = @convention(c) (
@@ -78,6 +79,7 @@ public enum PrivateAPI {
     }
 
     static let mainConnectionID = resolve("CGSMainConnectionID", MainConnectionIDFn.self)
+    static let isScreenWatcherPresent = resolve("SLSIsScreenWatcherPresent", IsScreenWatcherPresentFn.self)
     static let getActiveSpace = resolve("CGSGetActiveSpace", GetActiveSpaceFn.self)
     static let copyManagedDisplaySpaces = resolve("CGSCopyManagedDisplaySpaces", CopyManagedDisplaySpacesFn.self)
     static let copyWindowsWithOptionsAndTags = resolve(
@@ -105,6 +107,7 @@ public enum PrivateAPI {
     public static var missingSymbols: [String] {
         let table: [(String, Bool)] = [
             ("CGSMainConnectionID", mainConnectionID != nil),
+            ("SLSIsScreenWatcherPresent", isScreenWatcherPresent != nil),
             ("CGSGetActiveSpace", getActiveSpace != nil),
             ("CGSCopyManagedDisplaySpaces", copyManagedDisplaySpaces != nil),
             ("CGSCopyWindowsWithOptionsAndTags", copyWindowsWithOptionsAndTags != nil),
@@ -248,6 +251,12 @@ public enum PrivateAPI {
         withUnsafeBytes(of: Int32(0x636f_636f)) { token.append(contentsOf: $0) }
         withUnsafeBytes(of: elementID) { token.append(contentsOf: $0) }
         return fn(token as CFData)?.takeRetainedValue()
+    }
+
+    /// `SLSIsScreenWatcherPresent`: whether a process records or shares the screen (a display or
+    /// a window, as a stream; a screenshot does not count). Nil when the symbol is missing.
+    public static func isScreenWatched() -> Bool? {
+        isScreenWatcherPresent.map { $0() }
     }
 
     /// `_AXUIElementGetWindow`: the CoreGraphics window id of an AX window element, or nil.

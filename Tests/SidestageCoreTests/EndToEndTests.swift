@@ -259,6 +259,28 @@ private func keys(_ section: [StripItem]) -> [ItemKey] { section.compactMap { $0
         #expect(keys(after.strip.tailItems) == [ItemKey(chrome), ItemKey(appIDs: [outlook, xcode]), ItemKey(notes)])
     }
 
+    @Test func callsAtTopOffKeepsACallInPlaceAndInTheList() {
+        var p = Pipeline()
+        p.settings.maxRecent = 1
+        p.settings.callsAtTop = false
+        let w = [win(1, chrome, order: 0), win(2, notes, order: 1), win(3, outlook, order: 2)]
+        let s = SystemSnapshot(currentSpaceID: space, windows: w, axStages: [[2], [3]], activeStage: [1])
+        let before = p.run(s)
+        #expect(!keys(before.strip.tailItems).contains(ItemKey(outlook)))
+
+        // Whoever asks for the top with a call (the detector, a helper) is kept in place instead.
+        let during = p.run(s, statuses: [outlook: call()])
+        #expect(during.strip.live.isEmpty)
+        #expect(keys(during.strip.tailItems).contains(ItemKey(outlook)))
+        // Another state asking for the top still gets the live section.
+        var other = call()
+        other.state = "recording"
+        #expect(keys(p.run(s, statuses: [outlook: other]).strip.live) == [ItemKey(outlook)])
+
+        p.settings.callsAtTop = true
+        #expect(keys(p.run(s, statuses: [outlook: call()]).strip.live) == [ItemKey(outlook)])
+    }
+
     @Test func callOnAnotherDesktopIsLiveWithOtherSpacesOff() {
         var p = Pipeline()
         p.settings.showOtherSpaces = false

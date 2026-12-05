@@ -23,6 +23,8 @@ enum DumpCommand {
         var accessibilityTrusted: Bool
         var stageManagerEnabled: Bool?
         var missingSymbols: [String]
+        /// Rule 28: something records or shares the screen right now; nil when it cannot be told.
+        var screenWatched: Bool?
         var spaces: [SpaceDescriptor]
         var currentSpace: SpaceInfo?
         var settings: SidestageSettings
@@ -51,6 +53,7 @@ enum DumpCommand {
             accessibilityTrusted: AccessibilityPermission.isTrusted,
             stageManagerEnabled: reader.isStageManagerEnabled,
             missingSymbols: PrivateAPI.missingSymbols,
+            screenWatched: PrivateAPI.isScreenWatched(),
             spaces: inventory.spaces(),
             currentSpace: inventory.currentSpace(),
             settings: settings,

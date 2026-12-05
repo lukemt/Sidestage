@@ -57,6 +57,10 @@ To update, pull and run `scripts/run.sh` again.
 
 - **Live section** (very top): an app in a call moves here for as long as the call lasts, so
   it cannot drop out of the strip. Sidestage notices a call by the app holding the microphone.
+  With "Move apps in a call to the top" off, the app stays where it is and glows there.
+  An app that plays sound glows yellow where it is and stays in the strip while it plays.
+  While something records or shares your screen the strip turns purple, and announcements
+  only mark the app's icon instead of showing their text.
   Other apps can put themselves here too, see "Status from other apps".
 
 An item is one app icon, or several when a stage holds windows of several apps.

@@ -37,13 +37,13 @@ final class ManualClock {
 }
 
 @MainActor
-final class FakeMicrophone: MicrophoneUsageSource {
-    private(set) var handler: (@MainActor (Set<AppID>) -> Void)?
+final class FakeMicrophone: AudioUsageSource {
+    private(set) var handler: (@MainActor (AudioUsage) -> Void)?
     private(set) var stops = 0
 
-    func start(_ handler: @escaping @MainActor (Set<AppID>) -> Void) {
+    func start(_ handler: @escaping @MainActor (AudioUsage) -> Void) {
         self.handler = handler
-        handler([])
+        handler(AudioUsage())
     }
 
     func stop() {
@@ -51,7 +51,27 @@ final class FakeMicrophone: MicrophoneUsageSource {
         stops += 1
     }
 
-    func emit(_ apps: Set<AppID>) { handler?(apps) }
+    func emit(_ apps: Set<AppID>, output: Set<AppID> = []) {
+        handler?(AudioUsage(input: apps, output: output))
+    }
+}
+
+@MainActor
+final class FakeScreen: ScreenShareSource {
+    private(set) var handler: (@MainActor (Bool) -> Void)?
+    private(set) var stops = 0
+
+    func start(_ handler: @escaping @MainActor (Bool) -> Void) {
+        self.handler = handler
+        handler(false)
+    }
+
+    func stop() {
+        handler = nil
+        stops += 1
+    }
+
+    func emit(_ watched: Bool) { handler?(watched) }
 }
 
 @MainActor

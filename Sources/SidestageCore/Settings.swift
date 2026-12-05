@@ -71,7 +71,13 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
     public var launchAtLogin: Bool
     /// Rule 25: an app holding the microphone gets a `call` status.
     public var detectCalls: Bool
-    /// Rule 25: apps the microphone detector leaves alone.
+    /// Rule 25: an app playing sound gets a `sound` status.
+    public var detectSound: Bool
+    /// Rule 25: an app in a call moves to the live section; off, it stays in place and is kept.
+    public var callsAtTop: Bool
+    /// Rule 28: the strip is tinted and announcements stay small while the screen is shared.
+    public var detectScreenSharing: Bool
+    /// Rule 25: apps the microphone and sound detectors leave alone.
     public var micIgnoredApps: [AppID]
     /// Listen for statuses and announcements on the local HTTP API.
     public var apiEnabled: Bool
@@ -119,6 +125,9 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         stripAboveWindows: Bool = true,
         launchAtLogin: Bool = false,
         detectCalls: Bool = true,
+        detectSound: Bool = true,
+        callsAtTop: Bool = true,
+        detectScreenSharing: Bool = true,
         micIgnoredApps: [AppID] = [],
         apiEnabled: Bool = true,
         apiPort: Int = SidestageSettings.defaultAPIPort,
@@ -144,6 +153,9 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         self.stripAboveWindows = stripAboveWindows
         self.launchAtLogin = launchAtLogin
         self.detectCalls = detectCalls
+        self.detectSound = detectSound
+        self.callsAtTop = callsAtTop
+        self.detectScreenSharing = detectScreenSharing
         self.micIgnoredApps = micIgnoredApps
         self.apiEnabled = apiEnabled
         self.apiPort = apiPort
@@ -194,7 +206,7 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         case maxRecent, showOtherSpaces, multiWindowClick, iconSize, background,
             itemSpacing, sectionSpacing, showSectionDivider, otherSpaceOpacity, showSpaceNumbers,
             showLooseWindows, looseWindowsPosition, showFullScreenWindows, stripAboveWindows, launchAtLogin,
-            detectCalls, micIgnoredApps, apiEnabled, apiPort, apiAllowedOrigins, pinnedRanks,
+            detectCalls, detectSound, callsAtTop, detectScreenSharing, micIgnoredApps, apiEnabled, apiPort, apiAllowedOrigins, pinnedRanks,
             shrinkIdlePins, idleRank, fullSizePins
     }
 
@@ -234,6 +246,10 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         launchAtLogin =
             (try? c.decodeIfPresent(Bool.self, forKey: .launchAtLogin)) ?? d.launchAtLogin
         detectCalls = (try? c.decodeIfPresent(Bool.self, forKey: .detectCalls)) ?? d.detectCalls
+        detectSound = (try? c.decodeIfPresent(Bool.self, forKey: .detectSound)) ?? d.detectSound
+        callsAtTop = (try? c.decodeIfPresent(Bool.self, forKey: .callsAtTop)) ?? d.callsAtTop
+        detectScreenSharing =
+            (try? c.decodeIfPresent(Bool.self, forKey: .detectScreenSharing)) ?? d.detectScreenSharing
         micIgnoredApps = (try? c.decodeIfPresent([AppID].self, forKey: .micIgnoredApps)) ?? d.micIgnoredApps
         apiEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .apiEnabled)) ?? d.apiEnabled
         apiPort = (try? c.decodeIfPresent(Int.self, forKey: .apiPort)) ?? d.apiPort
@@ -273,6 +289,9 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         try c.encode(stripAboveWindows, forKey: .stripAboveWindows)
         try c.encode(launchAtLogin, forKey: .launchAtLogin)
         try c.encode(detectCalls, forKey: .detectCalls)
+        try c.encode(detectSound, forKey: .detectSound)
+        try c.encode(callsAtTop, forKey: .callsAtTop)
+        try c.encode(detectScreenSharing, forKey: .detectScreenSharing)
         try c.encode(micIgnoredApps, forKey: .micIgnoredApps)
         try c.encode(apiEnabled, forKey: .apiEnabled)
         try c.encode(apiPort, forKey: .apiPort)

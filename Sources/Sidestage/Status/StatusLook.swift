@@ -64,8 +64,9 @@ struct StatusLook: Equatable {
 
     /// The built-in badge of a state (rule 23): `call` is a red microphone, like a record
     /// light (green and crossed out with the `mic-off` flag: nothing is being recorded; grey
-    /// struck-out headphones with `deafened`: nothing is heard either), `attention` a
-    /// red dot or its count. Any other state with a
+    /// struck-out headphones with `deafened`: nothing is heard either), `sound` a yellow
+    /// loudspeaker, `attention` a
+    /// blue dot or its blue count bubble. Any other state with a
     /// positive `count` shows the count; otherwise no badge.
     static func builtInBadge(for status: AppStatus) -> Badge {
         switch status.state {
@@ -73,9 +74,11 @@ struct StatusLook: Equatable {
             if status.flags.contains("deafened") { return .symbol("headphones.slash", .gray) }
             return status.flags.contains("mic-off")
                 ? .symbol("mic.slash.fill", .green) : .symbol("mic.fill", .red)
+        case "sound":
+            return .symbol("speaker.wave.2.fill", .yellow)
         case "attention":
             if let count = status.count, count > 0 { return .count(count) }
-            return .dot(status.color.flatMap(StatusColor.parse) ?? .red)
+            return .dot(status.color.flatMap(StatusColor.parse) ?? .blue)
         default:
             if let count = status.count, count > 0 { return .count(count) }
             return .none
@@ -157,6 +160,11 @@ final class StatusLookResolver {
                 let live = !status.flags.contains("mic-off") && !deafened
                 look.effect = live ? .pulse : .glow
                 look.effectColor = deafened ? .white : live ? .red : .green
+            }
+            // An app playing sound: steady yellow.
+            if status.state == "sound", status.effect == nil {
+                look.effect = .glow
+                look.effectColor = .yellow
             }
         } else if look.image != nil, let count = status.count, count > 0 {
             look.badge = .count(count)

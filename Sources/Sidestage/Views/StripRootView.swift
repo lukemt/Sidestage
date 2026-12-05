@@ -114,7 +114,7 @@ struct StripRootView: View {
         ZStack(alignment: .leading) {
             if state.isCollapsed {
                 // Hidden: only the handle stays, at the screen edge, to bring the strip back.
-                HideHandleView(collapsed: true, iconSize: state.iconSize) {
+                HideHandleView(collapsed: true, iconSize: state.iconSize, shared: state.isScreenShared) {
                     state.handler?.toggleHidden()
                 }
                 .opacity(state.stripIsEmpty ? 0 : 1)
@@ -133,6 +133,7 @@ struct StripRootView: View {
         // Also moves the neighbours of the active item when it needs room for its highlight.
         .animation(.easeInOut(duration: 0.22), value: activeKey)
         .animation(.easeInOut(duration: 0.25), value: state.isCollapsed)
+        .animation(.easeInOut(duration: 0.3), value: state.isScreenShared)
     }
 
     private var strip: some View {
@@ -164,7 +165,7 @@ struct StripRootView: View {
         }
         .padding(.vertical, StripLayout.contentPadding)
         .frame(width: StripLayout.panelWidth(iconSize: iconSize))
-        .background(StripBackgroundView(style: state.background))
+        .background(StripBackgroundView(style: state.background, shared: state.isScreenShared))
         // The glass is drawn on a clear colour, which takes no clicks: without a hit layer a
         // right click between the items fell through to the window behind. With no background
         // the strip stays click-through there.
@@ -192,6 +193,8 @@ struct StripRootView: View {
 struct HideHandleView: View {
     let collapsed: Bool
     let iconSize: Double
+    /// Rule 28: tints the collapsed tab while the screen is shared.
+    var shared = false
     let action: () -> Void
     @State private var hovering = false
 
@@ -229,6 +232,7 @@ struct HideHandleView: View {
             .foregroundStyle(Color.primary.opacity(hovering ? 0.9 : 0.6))
             .frame(width: max(16, iconSize * 0.34), height: max(44, iconSize * 1.1))
             .background(shape.fill(.regularMaterial))
+            .overlay(shape.fill(StripBackgroundView.sharedColor.opacity(shared ? 0.45 : 0)))
             .overlay(shape.strokeBorder(Color.primary.opacity(0.18), lineWidth: 0.5))
             .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
             .scaleEffect(hovering ? 1.08 : 1, anchor: .leading)

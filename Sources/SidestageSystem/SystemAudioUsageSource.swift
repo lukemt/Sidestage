@@ -1,5 +1,6 @@
-// Which apps hold the microphone (rule 25, spike S10). CoreAudio lists one process object per
-// audio client with `kAudioProcessPropertyIsRunningInput`; no permission is needed. Audio is
+// Which apps hold the microphone and which play sound (rule 25, spikes S10 and S12). CoreAudio
+// lists one process object per audio client with `kAudioProcessPropertyIsRunningInput` and
+// `...IsRunningOutput`; no permission is needed. Audio is
 // often run by a helper (`com.hnc.Discord.helper.Renderer`), so each pid is mapped to the regular
 // app it belongs to by walking up the parent chain. Polled on a main-queue timer.
 
@@ -13,39 +14,47 @@ public struct AudioProcessReading: Sendable, Hashable {
     /// Bundle id CoreAudio reports for the process (may be a helper's, may be empty).
     public var bundleID: String
     public var isRunningInput: Bool
+    public var isRunningOutput: Bool
 
-    public init(pid: pid_t, bundleID: String, isRunningInput: Bool) {
+    public init(pid: pid_t, bundleID: String, isRunningInput: Bool, isRunningOutput: Bool = false) {
         self.pid = pid
         self.bundleID = bundleID
         self.isRunningInput = isRunningInput
+        self.isRunningOutput = isRunningOutput
     }
 }
 
 @MainActor
-public final class SystemMicrophoneUsageSource: MicrophoneUsageSource {
+public final class SystemAudioUsageSource: AudioUsageSource {
     /// Every audio process object right now.
     public typealias Reader = @MainActor () -> [AudioProcessReading]
     /// The app id of the regular app a pid belongs to, or nil.
     public typealias Resolver = @MainActor (pid_t) -> AppID?
+    /// The apps playing sound, with a browser replaced by its web apps that play (see
+    /// `attributeToWebApps`).
+    public typealias Refiner = @MainActor (Set<AppID>) -> Set<AppID>
 
     private let pollInterval: TimeInterval
     private let reader: Reader
     private let resolver: Resolver
-    private var handler: (@MainActor (Set<AppID>) -> Void)?
+    private let refineOutput: Refiner
+    private var handler: (@MainActor (AudioUsage) -> Void)?
     private var timer: DispatchSourceTimer?
-    private var last: Set<AppID>?
+    private var last: AudioUsage?
 
     public init(
         pollInterval: TimeInterval = 1.0,
-        reader: @escaping Reader = SystemMicrophoneUsageSource.readAudioProcesses,
-        resolver: @escaping Resolver = SystemMicrophoneUsageSource.owningAppID(of:)
+        reader: @escaping Reader = SystemAudioUsageSource.readAudioProcesses,
+        resolver: @escaping Resolver = SystemAudioUsageSource.owningAppID(of:),
+        refineOutput: Refiner? = nil
     ) {
+        self.refineOutput = refineOutput ?? SystemAudioUsageSource.liveRefiner()
         self.pollInterval = pollInterval
         self.reader = reader
         self.resolver = resolver
     }
 
-    public func start(_ handler: @escaping @MainActor (Set<AppID>) -> Void) {
+    public func start(_ handler: @escaping @MainActor (AudioUsage) -> Void) {
         stop()
         self.handler = handler
         poll()
@@ -66,27 +75,34 @@ public final class SystemMicrophoneUsageSource: MicrophoneUsageSource {
     }
 
     /// One fresh reading, without notifying anyone.
-    public func currentAppIDs() -> Set<AppID> {
-        Self.appIDs(holdingInputIn: reader(), resolve: resolver)
+    public func currentUsage() -> AudioUsage {
+        var usage = Self.usage(in: reader(), resolve: resolver)
+        if !usage.output.isEmpty { usage.output = refineOutput(usage.output) }
+        return usage
     }
 
     private func poll() {
         guard let handler else { return }
-        let current = currentAppIDs()
+        let current = currentUsage()
         guard current != last else { return }
-        SystemLog.log("mic: \(current.isEmpty ? "nobody" : current.sorted().joined(separator: ", "))")
+        func names(_ apps: Set<AppID>) -> String {
+            apps.isEmpty ? "nobody" : apps.sorted().joined(separator: ", ")
+        }
+        if current.input != last?.input { SystemLog.log("mic: \(names(current.input))") }
+        if current.output != last?.output { SystemLog.log("sound: \(names(current.output))") }
         last = current
         handler(current)
     }
 
     // MARK: Pure helpers
 
-    /// App ids for the processes running input. Each pid is resolved once per reading; nothing
-    /// is kept across readings, so a reused pid is never mapped to its old app.
-    nonisolated static func appIDs(holdingInputIn readings: [AudioProcessReading], resolve: (pid_t) -> AppID?) -> Set<AppID> {
+    /// App ids for the processes running input and for those running output. Each pid is
+    /// resolved once per reading; nothing is kept across readings, so a reused pid is never
+    /// mapped to its old app.
+    nonisolated static func usage(in readings: [AudioProcessReading], resolve: (pid_t) -> AppID?) -> AudioUsage {
         var resolved: [pid_t: AppID?] = [:]
-        var result = Set<AppID>()
-        for reading in readings where reading.isRunningInput {
+        var result = AudioUsage()
+        for reading in readings where reading.isRunningInput || reading.isRunningOutput {
             let appID: AppID?
             if let cached = resolved[reading.pid] {
                 appID = cached
@@ -94,9 +110,48 @@ public final class SystemMicrophoneUsageSource: MicrophoneUsageSource {
                 appID = resolve(reading.pid)
                 resolved[reading.pid] = appID
             }
-            if let appID { result.insert(appID) }
+            guard let appID else { continue }
+            if reading.isRunningInput { result.input.insert(appID) }
+            if reading.isRunningOutput { result.output.insert(appID) }
         }
         return result
+    }
+
+    /// A Chromium browser plays the sound of its installed web apps (`<browser id>.app.<hash>`,
+    /// each a regular app of its own) itself. For a browser in `output` that has web apps
+    /// running, `audible` says which of the browser and its web apps have a window marked as
+    /// playing: those stand in for the browser. With none marked the browser stays (a
+    /// background tab, an unknown language, no permission). While `audible` cannot say yet
+    /// (nil) the browser is left out, so it does not light up for a moment before its web app.
+    nonisolated static func attributeToWebApps(
+        _ output: Set<AppID>, runningApps: [AppID: pid_t], audible: ([pid_t]) -> Set<pid_t>?
+    ) -> Set<AppID> {
+        var result = output
+        for browser in output.sorted() {
+            let prefix = browser + ".app."
+            var family = runningApps.filter { $0.key.hasPrefix(prefix) }
+            guard !family.isEmpty else { continue }
+            family[browser] = runningApps[browser]
+            guard let playing = audible(family.values.sorted()) else {
+                result.remove(browser)
+                continue
+            }
+            let marked = family.filter { playing.contains($0.value) }.keys
+            guard !marked.isEmpty else { continue }
+            result.remove(browser)
+            result.formUnion(marked)
+        }
+        return result
+    }
+
+    /// Live refiner: running regular apps, the mark read from the web apps' windows.
+    public static func liveRefiner() -> Refiner {
+        let probe = WebAppAudioProbe()
+        return { output in
+            var running: [AppID: pid_t] = [:]
+            for (pid, app) in AppIdentity.eligibleAppsByPID() { running[AppIdentity.appID(for: app)] = pid }
+            return attributeToWebApps(output, runningApps: running, audible: { probe.audible(among: $0) })
+        }
     }
 
     /// Walks from `pid` up the parent chain (at most `maxHops` parents) to the first process
@@ -149,7 +204,8 @@ public final class SystemMicrophoneUsageSource: MicrophoneUsageSource {
             return AudioProcessReading(
                 pid: pid,
                 bundleID: readString(object, kAudioProcessPropertyBundleID) ?? "",
-                isRunningInput: (readUInt32(object, kAudioProcessPropertyIsRunningInput) ?? 0) != 0)
+                isRunningInput: (readUInt32(object, kAudioProcessPropertyIsRunningInput) ?? 0) != 0,
+                isRunningOutput: (readUInt32(object, kAudioProcessPropertyIsRunningOutput) ?? 0) != 0)
         }
     }
 

@@ -91,14 +91,37 @@ public protocol WorkspaceEventSource: AnyObject {
     func stop()
 }
 
-/// Which apps hold the microphone (rule 25): per-process audio input, each process mapped to
-/// the regular app it belongs to.
+/// The apps running audio right now (rule 25).
+public struct AudioUsage: Sendable, Hashable {
+    /// Apps holding the microphone.
+    public var input: Set<AppID>
+    /// Apps with an output stream running: playing sound.
+    public var output: Set<AppID>
+
+    public init(input: Set<AppID> = [], output: Set<AppID> = []) {
+        self.input = input
+        self.output = output
+    }
+}
+
+/// Which apps hold the microphone and which play sound (rule 25): per-process audio input and
+/// output, each process mapped to the regular app it belongs to.
 @MainActor
-public protocol MicrophoneUsageSource: AnyObject {
-    /// Starts delivering the set of app ids currently holding the microphone: once on start
-    /// (synchronously, possibly empty), then whenever the set changes. Calling `start` again
-    /// replaces the handler.
-    func start(_ handler: @escaping @MainActor (Set<AppID>) -> Void)
+public protocol AudioUsageSource: AnyObject {
+    /// Starts delivering the current usage: once on start (synchronously, possibly empty), then
+    /// whenever it changes. Calling `start` again replaces the handler.
+    func start(_ handler: @escaping @MainActor (AudioUsage) -> Void)
+    /// Stops delivering. Idempotent.
+    func stop()
+}
+
+/// Whether something records or shares the screen right now (rule 28). macOS does not say
+/// which app.
+@MainActor
+public protocol ScreenShareSource: AnyObject {
+    /// Starts delivering the state: once on start (synchronously), then whenever it changes.
+    /// Calling `start` again replaces the handler.
+    func start(_ handler: @escaping @MainActor (Bool) -> Void)
     /// Stops delivering. Idempotent.
     func stop()
 }

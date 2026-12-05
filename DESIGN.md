@@ -30,7 +30,10 @@ Personal tool for macOS 26+, Apple Silicon. Private APIs allowed; no sandbox.
 | Stage Manager on/off | `GloballyEnabled` in `com.apple.WindowManager`, read for every snapshot | Toggled with Control Center/Raycast on 26.7.1: the value flips as the windows rearrange and a window change event follows, so the next refresh sees it. With Stage Manager off the AX stage list is empty and every window is on screen, so "on-screen and not parked" is the whole desktop: taken as the active stage it merged all apps into one item, and its shared memory token kept the overflow windows merged after Stage Manager came back. Hence rule 3a. |
 | Readings during transitions | The tracker's memory is the reference | A reading whose active stage holds windows remembered in different stages is the animation, not a state: it is published only if it persists 2.5 s. On a Space switch the remembered stages of that Space are shown at once and confirmed by the next clean reading. |
 | Microphone use per app | CoreAudio process objects (`kAudioHardwarePropertyProcessObjectList`), per process `kAudioProcessPropertyIsRunningInput`; the owning app is the first regular app up the parent chain | Spike S10 (`spikes/s10-mic`): with Discord in use the flag was set on `com.hnc.Discord.helper.Renderer` only, parent walk gives `com.hnc.Discord`. No permission prompt. The camera (CoreMediaIO) only says that a device runs somewhere, not who runs it. Not yet measured: whether muting releases the microphone, Teams and Webex in a call, change notifications (the app polls once a second). |
+| Sound output per app | The same process objects, `kAudioProcessPropertyIsRunningOutput` | Spike S12 (`spikes/s12-output`): with nothing playing no process has the flag; `afplay` has it for as long as it plays (the only player measured). The flag says that an output stream runs, not that it can be heard: an app that keeps its stream open while silent would look as if it played. Not yet measured: browsers, Music and Spotify paused, Discord outside a call. |
+| Sound of a browser's windows and web apps | Accessibility: the accessible title of a Chromium window (the `AXTitle` of a browser window, of the first group in a web app window) reads `<page title> - Audio playing - …` while its current tab plays | Spike S13 (`Sidestage --dump-ax`, which must be started with `open -n … --args` to have the Accessibility grant): Chrome plays all tabs and installed web apps through one audio service process, a child of Chrome, so CoreAudio names only `com.google.Chrome`; power assertions ("Playing audio") are Chrome's too. The accessible title followed playback in a Chrome window and in web app windows on another Space (reached by probing element ids). The `🔊` at the end of the visible title-bar text of a web app is no use: four paused YouTube windows still had it. The text is in Chrome's language; only English was seen. Not yet measured: a background tab (the title is the current tab's), Edge and Brave, a web app holding the microphone. |
 | Discord mute state | Discord's local RPC socket `$TMPDIR/discord-ipc-0` (…`-9`): frames of little-endian uint32 opcode and length, then JSON; op 0 handshake, op 1 commands and events, op 2 close, op 3 ping answered by op 4 pong | Spike S11 (`spikes/s11-discord`): the handshake needs the id of an application registered in the Discord developer portal (an unknown id is closed with 4000 "Invalid Client ID"). `AUTHORIZE` (scopes `rpc`, `identify`) shows an approval prompt in Discord once; its code is exchanged with the client secret for a token (redirect `http://localhost`), later logins use `AUTHENTICATE` with the cached token. Then `GET_VOICE_SETTINGS` gives `mute`/`deaf`, `GET_SELECTED_VOICE_CHANNEL` null when in no channel, and the events `VOICE_SETTINGS_UPDATE` (also while in no channel), `VOICE_CHANNEL_SELECT` (`channel_id` null on leave) and `VOICE_CONNECTION_STATUS` (`VOICE_CONNECTED` every 5 s while connected, `DISCONNECTED` on leave) arrive at once. |
+| Screen being recorded or shared | Window server: private `SLSIsScreenWatcherPresent()` (SkyLight), a plain yes or no | Spike S16 (`spikes/s16-share`), macOS 26.7.3: true within 0.25 s of a recording starting (`screencapture -V`, which records through ScreenCaptureKit) and false within 0.25 s of its end; two screenshots in between left it false. Nothing names the capturing app: no window-server notification of types 1–4000 fires (`SLSRegisterNotifyProc`, `SLSRegisterConnectionNotifyProc`), `SLSGetUserAccessibilityReportForPid` returns nil for every pid, `SLSharingSessionManager` lists no sessions, and Control Center's menu-bar item only gains the description "Screen Recording is in use". Not measured: call apps (Zoom, Teams, Discord), a browser sharing a single tab, apps that capture all the time. |
 
 Open: minimized-window tag (bit 60) untested; AX remote-token brute force for titles of
 windows never seen on the current Space (only if the cache proves too thin).
@@ -147,8 +150,8 @@ windows never seen on the current Space (only if the cache proves too thin).
 19. **Status**: a lasting state of an app, set from outside (rule 26) or by Sidestage itself.
     It has a `state` name, `flags`, a `prominence` (`normal`, `keep`, `top`) and optional look
     fields. One status per app and source: `api` (set over the local API), `announce` (the mark
-    an announcement leaves, rule 24) and `mic` (rule 25). The status of an app is the `api` one
-    if there is one, else `announce`, else `mic`; its prominence is the highest of all sources,
+    an announcement leaves, rule 24), `mic` and `sound` (rule 25). The status of an app is the `api` one
+    if there is one, else `announce`, else `mic`, else `sound`; its prominence is the highest of all sources,
     its start the earliest. An `api` status expires after its `ttl` (default 30 s, at most
     3600 s) unless it is sent again, so a helper that died leaves nothing behind.
 20. **Live section**, above the pinned groups at the section gap. For each app whose prominence
@@ -167,19 +170,33 @@ windows never seen on the current Space (only if the cache proves too thin).
     address, at most 5 MB, animated images play); the built-in looks — `call` lights the tile
     around the icon red, breathing, with a red microphone badge at the corner, like a record
     light; with the flag `mic-off` the tile is steady green with a struck-out microphone, with
-    `deafened` steady white with grey struck-out headphones (nothing is heard); `attention` is a red dot at the
+    `deafened` steady white with grey struck-out headphones (nothing is heard); `sound` lights
+    the tile steady yellow with a loudspeaker badge; `attention` is a blue dot at the
     corner. A microphone in the middle of the icon was tried and hid the app.
     `mode` says whether an image lies over the icon (`over`, default) or stands in for it
     (`replace`). `effect` (`glow`, `pulse`) with `color` adds light behind the icon, a `count`
-    above 0 a number badge. A state without any of these leaves the icon as it is.
+    above 0 a blue number badge. A state without any of these leaves the icon as it is.
 24. **Announcement**: a text shown for some seconds (default 8, 1–60) in a panel in the upper
     middle of the screen, above all windows and without taking focus; one at a time, later ones
     wait. As it appears its app gets an `attention` status (source `announce`, `keep`, no
     expiry). When the time is up the panel shrinks and flies to the app's item. A click on the
     panel or, later, on the item removes the mark and opens the announcement's `open` address.
+    While the screen is shared (rule 28) no panel appears: the mark is set and that is all, and
+    a panel on screen when sharing starts fades at once.
 25. **Calls**, setting `detectCalls` (default on): a regular app that holds the microphone,
     unless it is in `micIgnoredApps`, gets the status `call` with prominence `top` (source `mic`), until 2 s after it
     lets the microphone go. On a full-screen Space the live section is shown too (rule 13).
+    Setting `callsAtTop` (default on); off, every `call` status asking for `top` is placed as
+    `keep`, whoever set it (the detector, or a helper through the API): the app glows in place
+    and stays in the list. Other states asking for `top` are not affected.
+    **Sound**, setting `detectSound` (default on): a regular app with an audio output stream
+    running, unless it is in `micIgnoredApps`, gets the status `sound` with prominence `keep`
+    (source `sound`), until 2 s after the stream stops. It stays where it is; a call of the
+    same app wins. A Chromium browser plays the sound of its web apps (`<browser id>.app.…`)
+    itself: of the browser and its web apps, those with a window whose accessible title says
+    that it plays sound get the status; with none saying so it is the browser's (a background
+    tab, a browser language other than English). A web app in a call still shows as the
+    browser.
 26. **Local API**, setting `apiEnabled` (default on): HTTP on `127.0.0.1`, port `apiPort`
     (default 47600). Every request carries `Authorization: Bearer <token>`; the token is in
     `api-token` in the Application Support folder, readable by the user only. A request from a
@@ -202,6 +219,13 @@ windows never seen on the current Space (only if the cache proves too thin).
     and clears the status when the user leaves the channel, Discord quits or it is stopped.
     Its `api` status wins over the microphone detection of rule 25.
 
+### Screen sharing
+28. Setting `detectScreenSharing` (default on): while something records or shares the screen
+    (a display or a window as a stream; a screenshot does not count; read once a second), the
+    strip's background has a purple wash and rim, drawn also for background `none` and on the
+    collapsed tab, and announcements only set their mark (rule 24). Sharing ends 2 s after the
+    capture stops. macOS does not say which app captures, so no item is marked.
+
 ### Click
 14. Item without the multi-window look: activate the front window of its stage. If it is already
     active, do nothing.
@@ -222,7 +246,7 @@ keeps the room its highlight needs and its neighbours move aside), `sectionSpaci
 `stripAboveWindows` (default on: the panel at the floating level, above app windows, which
 without Stage Manager would cover it; off: just above the desktop icons, beneath every window),
 `shrinkIdlePins`, `idleRank`, `fullSizePins` (rule 9a),
-`launchAtLogin`, `detectCalls`, `micIgnoredApps`, `apiEnabled`, `apiPort`, `apiAllowedOrigins`,
+`launchAtLogin`, `detectCalls`, `callsAtTop`, `detectSound`, `detectScreenSharing`, `micIgnoredApps`, `apiEnabled`, `apiPort`, `apiAllowedOrigins`,
 pinned ranks.
 
 ## Architecture

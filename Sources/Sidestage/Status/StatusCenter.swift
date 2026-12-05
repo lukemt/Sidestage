@@ -1,5 +1,5 @@
 // The app's statuses (rule 19) on the main actor: the `StatusBook`, one timer for the next
-// expiry, and the microphone detector (rule 25).
+// expiry, the microphone and sound detectors (rule 25) and the screen-sharing state (rule 28).
 
 import Foundation
 import SidestageCore
@@ -11,7 +11,8 @@ final class StatusCenter {
         _ delay: TimeInterval, _ action: @escaping @MainActor () -> Void
     ) -> (@MainActor () -> Void)
 
-    /// Rule 25: a call ends this long after the app released the microphone.
+    /// Rule 25: a call or a sound ends this long after the app released the microphone or
+    /// stopped its output.
     static let micReleaseHold: TimeInterval = 2
 
     /// Called after the resolved statuses changed (set, clear, expiry, mic). Not called for
@@ -28,11 +29,23 @@ final class StatusCenter {
     private var expiryTimerDate: Date?
 
     // Rule 25.
-    private var mic: MicrophoneUsageSource?
+    private var mic: AudioUsageSource?
     private var micSettings: SettingsStore?
-    /// The latest reading of the microphone source, unfiltered.
-    private var micHolders: Set<AppID> = []
-    private var micRelease: [AppID: () -> Void] = [:]
+    /// The latest reading of the audio source, unfiltered.
+    private var audioUsage = AudioUsage()
+    private var audioRelease: [StatusSource: [AppID: () -> Void]] = [:]
+
+    // Rule 28.
+    /// Whether the screen counts as shared: something records or shares it, or stopped less
+    /// than `micReleaseHold` seconds ago, and `detectScreenSharing` is on.
+    private(set) var isScreenShared = false
+    /// Called after `isScreenShared` changed.
+    var onScreenShareChange: ((Bool) -> Void)?
+    private var screen: ScreenShareSource?
+    private var screenSettings: SettingsStore?
+    /// The latest reading of the screen source.
+    private var screenWatched = false
+    private var cancelScreenRelease: (() -> Void)?
 
     init(
         now: @escaping () -> Date = Date.init,
@@ -140,60 +153,137 @@ final class StatusCenter {
         }
     }
 
-    // MARK: Microphone (rule 25)
+    // MARK: Microphone and sound (rule 25)
 
-    /// Starts the microphone detector: apps holding the microphone, except `settings.micIgnoredApps`,
-    /// get a `call` status with prominence `top` (source `mic`, no expiry), removed
-    /// `micReleaseHold` seconds after they let go. Follows `detectCalls` and `micIgnoredApps` live.
-    func attach(mic: MicrophoneUsageSource, settings: SettingsStore) {
+    /// One built-in detector: which status it gives the apps it sees.
+    private struct Detector {
+        var source: StatusSource
+        var state: String
+        var prominence: StatusProminence
+    }
+
+    private static let micDetector = Detector(source: .mic, state: "call", prominence: .top)
+    private static let soundDetector = Detector(source: .sound, state: "sound", prominence: .keep)
+
+    /// Starts the audio detectors. Apps holding the microphone get a `call` status with
+    /// prominence `top` (source `mic`); apps playing sound get a `sound` status with prominence
+    /// `keep` (source `sound`). Neither expires; each is removed `micReleaseHold` seconds after
+    /// the app stops. `settings.micIgnoredApps` are left alone. Follows `detectCalls`,
+    /// `detectSound` and `micIgnoredApps` live.
+    func attach(mic: AudioUsageSource, settings: SettingsStore) {
         detachMic()
         self.mic = mic
         micSettings = settings
         settings.addObserver { [weak self, weak settings] _ in
             guard let self, let settings, settings === self.micSettings else { return }
-            self.reconcileMic()
+            self.reconcileAudio()
         }
-        mic.start { [weak self] holders in
-            self?.micHolders = holders
-            self?.reconcileMic()
+        mic.start { [weak self] usage in
+            self?.audioUsage = usage
+            self?.reconcileAudio()
         }
     }
 
-    /// Stops the detector and removes its statuses.
+    /// Stops the detectors and removes their statuses.
     func detachMic() {
         mic?.stop()
         mic = nil
         micSettings = nil
-        micHolders = []
-        reconcileMic()
+        audioUsage = AudioUsage()
+        reconcileAudio()
     }
 
-    /// Brings the `mic` statuses in line with the latest reading and the settings. An app that
-    /// released the microphone keeps its call for the hold; an app no longer watched (setting
-    /// changed, detector detached) loses it at once.
-    private func reconcileMic() {
+    private func reconcileAudio() {
         let settings = micSettings?.settings
-        let detecting = settings?.detectCalls ?? false
         let ignored = Set(settings?.micIgnoredApps ?? [])
-        let calling: Set<AppID> = detecting ? micHolders.subtracting(ignored) : []
-        for app in calling.sorted() {
-            if let cancel = micRelease.removeValue(forKey: app) { cancel() }
-            if book.status(of: app, source: .mic) == nil {
-                set(AppStatus(state: "call", prominence: .top, startedAt: now()), for: app, source: .mic)
+        reconcile(
+            Self.micDetector, holders: audioUsage.input,
+            detecting: settings?.detectCalls ?? false, ignored: ignored)
+        reconcile(
+            Self.soundDetector, holders: audioUsage.output,
+            detecting: settings?.detectSound ?? false, ignored: ignored)
+    }
+
+    /// Brings one detector's statuses in line with the latest reading and the settings. An app
+    /// that stopped keeps its status for the hold; an app no longer watched (setting changed,
+    /// detector detached) loses it at once.
+    private func reconcile(_ detector: Detector, holders: Set<AppID>, detecting: Bool, ignored: Set<AppID>) {
+        let source = detector.source
+        let active: Set<AppID> = detecting ? holders.subtracting(ignored) : []
+        for app in active.sorted() {
+            if let cancel = audioRelease[source]?.removeValue(forKey: app) { cancel() }
+            if book.status(of: app, source: source) == nil {
+                set(
+                    AppStatus(state: detector.state, prominence: detector.prominence, startedAt: now()),
+                    for: app, source: source)
             }
         }
-        let withMicStatus = book.entries.compactMap { $0.value[.mic] != nil ? $0.key : nil }
-        for app in withMicStatus.sorted() where !calling.contains(app) {
+        let withStatus = book.entries.compactMap { $0.value[source] != nil ? $0.key : nil }
+        for app in withStatus.sorted() where !active.contains(app) {
             if !detecting || ignored.contains(app) {
-                if let cancel = micRelease.removeValue(forKey: app) { cancel() }
-                clear(app: app, source: .mic)
-            } else if micRelease[app] == nil {
-                micRelease[app] = schedule(Self.micReleaseHold) { [weak self] in
+                if let cancel = audioRelease[source]?.removeValue(forKey: app) { cancel() }
+                clear(app: app, source: source)
+            } else if audioRelease[source]?[app] == nil {
+                audioRelease[source, default: [:]][app] = schedule(Self.micReleaseHold) { [weak self] in
                     guard let self else { return }
-                    self.micRelease[app] = nil
-                    self.clear(app: app, source: .mic)
+                    self.audioRelease[source]?[app] = nil
+                    self.clear(app: app, source: source)
                 }
             }
         }
+    }
+
+    // MARK: Screen sharing (rule 28)
+
+    /// Starts following `screen`. Follows `detectScreenSharing` live.
+    func attach(screen: ScreenShareSource, settings: SettingsStore) {
+        detachScreen()
+        self.screen = screen
+        screenSettings = settings
+        settings.addObserver { [weak self, weak settings] _ in
+            guard let self, let settings, settings === self.screenSettings else { return }
+            self.reconcileScreen()
+        }
+        screen.start { [weak self] watched in
+            self?.screenWatched = watched
+            self?.reconcileScreen()
+        }
+    }
+
+    /// Stops following the screen source; the screen no longer counts as shared.
+    func detachScreen() {
+        screen?.stop()
+        screen = nil
+        screenSettings = nil
+        screenWatched = false
+        reconcileScreen()
+    }
+
+    /// Sharing starts at once, ends after the hold (a share that restarts, as when the app
+    /// switches from a window to the whole screen, does not flicker), and ends at once when
+    /// the setting is turned off.
+    private func reconcileScreen() {
+        let detecting = screenSettings?.settings.detectScreenSharing ?? false
+        if detecting && screenWatched {
+            cancelScreenRelease?()
+            cancelScreenRelease = nil
+            setScreenShared(true)
+        } else if !detecting {
+            cancelScreenRelease?()
+            cancelScreenRelease = nil
+            setScreenShared(false)
+        } else if isScreenShared, cancelScreenRelease == nil {
+            cancelScreenRelease = schedule(Self.micReleaseHold) { [weak self] in
+                self?.cancelScreenRelease = nil
+                self?.setScreenShared(false)
+            }
+        }
+    }
+
+    private func setScreenShared(_ shared: Bool) {
+        guard shared != isScreenShared else { return }
+        isScreenShared = shared
+        log?.write("SCREEN shared=\(shared)")
+        onScreenShareChange?(shared)
     }
 }

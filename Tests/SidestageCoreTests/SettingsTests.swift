@@ -28,6 +28,9 @@ import Testing
         #expect(s.looseWindowsPosition == .top)
         #expect(!s.launchAtLogin)
         #expect(s.detectCalls)
+        #expect(s.detectSound)
+        #expect(s.callsAtTop)
+        #expect(s.detectScreenSharing)
         #expect(s.micIgnoredApps.isEmpty)
         #expect(s.apiEnabled)
         #expect(s.apiPort == 47600)
@@ -37,7 +40,7 @@ import Testing
 
     @Test func statusSettingsRoundTripClampAndFallBack() throws {
         var s = SidestageSettings(
-            detectCalls: false, micIgnoredApps: ["us.zoom.xos"], apiEnabled: false, apiPort: 50000,
+            detectCalls: false, detectSound: false, callsAtTop: false, detectScreenSharing: false, micIgnoredApps: ["us.zoom.xos"], apiEnabled: false, apiPort: 50000,
             apiAllowedOrigins: ["https://village.example"])
         let data = try JSONEncoder().encode(s)
         #expect(try JSONDecoder().decode(SidestageSettings.self, from: data) == s)
@@ -50,6 +53,9 @@ import Testing
         #expect(s.effectiveAPIPort == 1024)
         // Settings written before these fields existed.
         let old = try decode(#"{"maxRecent":5,"showLooseWindows":false}"#)
+        #expect(old.detectSound)
+        #expect(old.callsAtTop)
+        #expect(old.detectScreenSharing)
         #expect(old.maxRecent == 5 && old.detectCalls && old.apiEnabled && old.apiPort == 47600)
         #expect(old.micIgnoredApps.isEmpty && old.apiAllowedOrigins.isEmpty)
         let bad = try decode(#"{"apiPort":"high","micIgnoredApps":"Discord","detectCalls":1,"apiAllowedOrigins":[3]}"#)

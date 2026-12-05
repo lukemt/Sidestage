@@ -22,10 +22,10 @@ struct StatusLookTests {
         #expect(StatusLook.builtInBadge(for: status("call", flags: ["mic-off"])) == .symbol("mic.slash.fill", .green))
         #expect(StatusLook.builtInBadge(for: status("call", flags: ["mic-off", "deafened"])) == .symbol("headphones.slash", .gray))
         #expect(StatusLook.builtInBadge(for: status("call", flags: ["deafened"])) == .symbol("headphones.slash", .gray))
-        #expect(StatusLook.builtInBadge(for: status("attention")) == .dot(.red))
+        #expect(StatusLook.builtInBadge(for: status("attention")) == .dot(.blue))
         #expect(StatusLook.builtInBadge(for: status("attention", color: "orange")) == .dot(.orange))
         #expect(StatusLook.builtInBadge(for: status("attention", count: 3)) == .count(3))
-        #expect(StatusLook.builtInBadge(for: status("attention", count: 0)) == .dot(.red))
+        #expect(StatusLook.builtInBadge(for: status("attention", count: 0)) == .dot(.blue))
         #expect(StatusLook.builtInBadge(for: status("working")) == .none)
         #expect(StatusLook.builtInBadge(for: status("unread", count: 4)) == .count(4))
     }
@@ -125,6 +125,15 @@ struct StatusLookTests {
         let pulse = resolver.look(for: status("working", effect: .pulse, color: "#00FF00"), app: "A")
         #expect(pulse?.effectColor == StatusColor(red: 0, green: 1, blue: 0))
         #expect(pulse?.isAnimated == true)
+    }
+
+    @Test func soundLightsSteadyYellow() {
+        let (resolver, _) = resolver(served: [:])
+        let look = resolver.look(for: status("sound"), app: "A")
+        #expect(look?.badge == .symbol("speaker.wave.2.fill", .yellow))
+        #expect(look?.effect == .glow)
+        #expect(look?.effectColor == .yellow)
+        #expect(look?.isAnimated == false)
     }
 
     @Test func callLightsRedGreenOrWhite() {

@@ -34,6 +34,8 @@ public enum StatusSource: String, Sendable, Hashable, Codable, CaseIterable {
     case announce
     /// The built-in microphone detector (rule 25).
     case mic
+    /// The built-in detector of apps playing sound (rule 25).
+    case sound
 }
 
 /// How a status image is combined with the app icon.
@@ -169,7 +171,7 @@ public struct StatusBook: Sendable, Hashable {
         entries.values.flatMap(\.values).compactMap(\.expiresAt).min()
     }
 
-    /// Rule 19: one status per app. The `api` entry if present, else `announce`, else `mic`;
+    /// Rule 19: one status per app. The `api` entry if present, else `announce`, else `mic`, else `sound`;
     /// its `prominence` is the highest and its `startedAt` the earliest of all the app's sources.
     public func resolved() -> [AppID: AppStatus] {
         var result: [AppID: AppStatus] = [:]

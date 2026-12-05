@@ -158,4 +158,96 @@ struct StatusCenterTests {
         #expect(center.resolved["com.hnc.Discord"]?.flags == ["mic-off"])
         #expect(center.resolved["com.hnc.Discord"]?.prominence == .top)
     }
+
+    @Test func appsPlayingSoundGetAKeepStatusUntilTwoSecondsAfterTheyStop() {
+        let (clock, center, mic, _) = micRig()
+        mic.emit([], output: ["com.spotify.client", "com.apple.Safari"])
+        let sound = center.status(of: "com.spotify.client", source: .sound)
+        #expect(sound?.state == "sound")
+        #expect(sound?.prominence == .keep)
+        #expect(sound?.expiresAt == nil)
+        // The ignore list holds for sound too.
+        #expect(center.resolved["com.apple.Safari"] == nil)
+
+        mic.emit([])
+        clock.advance(1.9)
+        #expect(center.resolved["com.spotify.client"] != nil)
+        mic.emit([], output: ["com.spotify.client"])
+        clock.advance(5)
+        #expect(center.resolved["com.spotify.client"]?.startedAt == sound?.startedAt)
+        mic.emit([])
+        clock.advance(2.1)
+        #expect(center.resolved["com.spotify.client"] == nil)
+    }
+
+    @Test func aCallWinsOverSoundAndEachEndsOnItsOwn() {
+        let (clock, center, mic, _) = micRig()
+        mic.emit(["com.hnc.Discord"], output: ["com.hnc.Discord"])
+        #expect(center.resolved["com.hnc.Discord"]?.state == "call")
+        #expect(center.resolved["com.hnc.Discord"]?.prominence == .top)
+        mic.emit([], output: ["com.hnc.Discord"])
+        clock.advance(2.1)
+        #expect(center.resolved["com.hnc.Discord"]?.state == "sound")
+        #expect(center.resolved["com.hnc.Discord"]?.prominence == .keep)
+    }
+
+    @Test func detectSoundOffRemovesSoundButNotCalls() {
+        let (_, center, mic, settings) = micRig()
+        mic.emit(["com.hnc.Discord"], output: ["com.spotify.client"])
+        settings.settings.detectSound = false
+        #expect(center.resolved["com.spotify.client"] == nil)
+        #expect(center.resolved["com.hnc.Discord"]?.state == "call")
+        settings.settings.detectSound = true
+        #expect(center.resolved["com.spotify.client"]?.state == "sound")
+    }
+
+    private func screenRig() -> (ManualClock, StatusCenter, FakeScreen, SettingsStore) {
+        let clock = ManualClock()
+        let center = clock.makeCenter()
+        let dir = temporaryDirectory()
+        let settings = SettingsStore(
+            fileURL: dir.appendingPathComponent("settings.json"),
+            log: Log(fileURL: dir.appendingPathComponent("log.txt")))
+        let screen = FakeScreen()
+        center.attach(screen: screen, settings: settings)
+        return (clock, center, screen, settings)
+    }
+
+    @Test func theScreenIsSharedAtOnceAndUntilTwoSecondsAfterItStops() {
+        let (clock, center, screen, _) = screenRig()
+        var changes: [Bool] = []
+        center.onScreenShareChange = { changes.append($0) }
+        #expect(!center.isScreenShared)
+        screen.emit(true)
+        #expect(center.isScreenShared)
+        #expect(changes == [true])
+        // A share that restarts within the hold goes on without a gap.
+        screen.emit(false)
+        clock.advance(1.9)
+        screen.emit(true)
+        clock.advance(5)
+        #expect(changes == [true])
+        screen.emit(false)
+        clock.advance(1.9)
+        #expect(center.isScreenShared)
+        clock.advance(0.2)
+        #expect(!center.isScreenShared)
+        #expect(changes == [true, false])
+    }
+
+    @Test func detectScreenSharingOffEndsSharingAtOnce() {
+        let (clock, center, screen, settings) = screenRig()
+        screen.emit(true)
+        settings.settings.detectScreenSharing = false
+        #expect(!center.isScreenShared)
+        screen.emit(false)
+        screen.emit(true)
+        clock.advance(3)
+        #expect(!center.isScreenShared)
+        settings.settings.detectScreenSharing = true
+        #expect(center.isScreenShared)
+        center.detachScreen()
+        #expect(screen.stops >= 1)
+        #expect(!center.isScreenShared)
+    }
 }

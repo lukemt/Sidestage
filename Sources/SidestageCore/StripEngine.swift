@@ -47,8 +47,19 @@ public struct StripEngine: Sendable, Hashable {
             settings: settings,
             elsewhereStages: tracker.rememberedStagesElsewhere(in: snapshot),
             fullScreenWindows: own ? full.fullScreenWindows : [],
-            statuses: statuses,
+            statuses: settings.callsAtTop ? statuses : Self.demotingCalls(statuses),
             placedStamps: placedRecency.stamps)
         return Output(items: items, strip: strip, itemSnapshot: snapshot)
+    }
+
+    /// Rule 25 with `callsAtTop` off: a `call` status asking for the top is placed as `keep`,
+    /// whoever set it (the microphone detector, or a helper through the API).
+    public static func demotingCalls(_ statuses: [AppID: AppStatus]) -> [AppID: AppStatus] {
+        statuses.mapValues { status in
+            guard status.state == "call", status.prominence == .top else { return status }
+            var kept = status
+            kept.prominence = .keep
+            return kept
+        }
     }
 }
