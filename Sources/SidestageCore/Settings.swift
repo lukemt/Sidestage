@@ -42,7 +42,7 @@ public struct PinnedRank: Sendable, Hashable, Codable {
 /// breaks stored JSON. Unknown enum raw values fail decoding of that field only and fall back
 /// to the default.
 public struct SidestageSettings: Sendable, Hashable, Codable {
-    /// Cap of the recent section (rule 10). Values below 0 are treated as 0 by the core.
+    /// Cap of each desktop's recency tail (rule 10). Values below 0 are treated as 0 by the core.
     public var maxRecent: Int
     /// Rule 12: also show apps whose windows are all on other Spaces.
     public var showOtherSpaces: Bool

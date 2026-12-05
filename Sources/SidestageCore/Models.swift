@@ -168,14 +168,18 @@ public struct AppGroupItem: Sendable, Hashable, Codable, Identifiable {
     public var appIDs: [AppID]
     public var stages: [StageGroup]
     public var isActive: Bool
-    /// Rule 6: more than one stage, or a single-app item whose app also has windows on
-    /// other Spaces (including full-screen Spaces).
+    /// Rule 6: more than one stage on its Space, or (for items of other Spaces) more than one
+    /// window there. With other Spaces hidden, also a single-app item whose app has windows
+    /// elsewhere.
     public var hasMultiWindowLook: Bool
     /// Rule 6a: how many windows the multi-window look stands for (0 when it does not apply).
     public var multiWindowCount: Int = 0
-    /// For an item whose windows are all on other Spaces (`stages` empty): its windows there,
-    /// most relevant first. Empty for current-Space items.
+    /// For an item of another Space (`stages` empty): its windows there, most relevant first.
+    /// Empty for current-Space items.
     public var elsewhereWindowIDs: [WindowID]
+    /// Rule 9: the desktop the item stands for. The same app has an item on every desktop
+    /// where it has windows; nil for items not tied to one desktop.
+    public var spaceID: SpaceID?
 
     public var id: ItemKey { key }
 
@@ -185,8 +189,10 @@ public struct AppGroupItem: Sendable, Hashable, Codable, Identifiable {
         stages: [StageGroup],
         isActive: Bool,
         hasMultiWindowLook: Bool,
-        elsewhereWindowIDs: [WindowID] = []
+        elsewhereWindowIDs: [WindowID] = [],
+        spaceID: SpaceID? = nil
     ) {
+        self.spaceID = spaceID
         self.elsewhereWindowIDs = elsewhereWindowIDs
         self.key = key
         self.appIDs = appIDs
@@ -259,10 +265,11 @@ public enum StripItem: Sendable, Hashable, Identifiable {
     case status(StatusItem)
 
     /// Stable identity for diffing/animation. For `.appGroup` it is `"app:" + key.rawValue`,
-    /// in every section, so an item moving into or out of the live section animates.
+    /// plus `"@" + spaceID` for an item tied to a desktop, in every section, so an item moving
+    /// into or out of the live section animates and stays itself across desktop switches.
     public var id: String {
         switch self {
-        case .appGroup(let item): "app:" + item.key.rawValue
+        case .appGroup(let item): "app:" + item.key.rawValue + (item.spaceID.map { "@\($0)" } ?? "")
         case .fullScreen(let item): item.id
         case .status(let item): item.id
         }
@@ -287,38 +294,45 @@ public enum StripItem: Sendable, Hashable, Identifiable {
     }
 }
 
-/// The composed strip: live section on top, then the pinned part, then the recent part
-/// (rules 9, 10, 20).
+/// The composed strip: live section on top, then one group per desktop (rules 9, 10, 20).
 ///
 /// Invariants:
-/// - No item id (so no item key) appears twice across live, pinned and recent.
-/// - `recent` holds at most `max(0, settings.maxRecent)` items without a `keep` (or higher)
-///   status, plus every such kept item (rule 21); live and pinned items do not count toward the cap.
-/// - All parts are empty on a full-screen Space (rule 13).
+/// - No item id appears twice across live and pinned. An item key appears at most once per
+///   desktop.
+/// - `pinned` holds the desktop groups: each group's pinned items, then its other items (ids in
+///   `unpinned`), of which at most `max(0, settings.maxRecent)` have no `keep` (or higher)
+///   status (rule 21).
+/// - `recent` is always empty (the separate recent part is retired, rule 10).
 /// - Full-screen window items (rule 18) are in `pinned` or `live` only, never in a group with
 ///   app items. Status items (rule 22) are in `live` only.
 public struct Strip: Sendable, Hashable {
     /// Rule 20: items of apps with a `top` status and status items (rule 22), oldest status
     /// first. Above the pinned part, separated by the section gap.
     public var live: [StripItem]
+    /// Rule 9: the desktop groups, one after the other.
     public var pinned: [StripItem]
+    /// Always empty: the recent part is retired (rule 10). Kept so the views stay simple.
     public var recent: [StripItem]
     /// Rule 9: indices in `pinned` where the group of another Space begins. Ascending, never 0.
     /// Full-screen window items of neighbouring Spaces share one group.
     public var pinnedGroupStarts: [Int]
+    /// Rule 10: ids of the items in `pinned` that are not pinned (each desktop's recency tail).
+    public var unpinned: Set<String>
     /// Rule 17: one item per app with loose windows, the app with the front window first.
     /// Drawn outside the strip proper; not part of `allItems`.
     public var loose: [LooseWindowItem]
-    /// Rule 9a: ids of the pinned app items drawn small (runs of at least two idle items within
-    /// one Space group). A subset of the ids in `pinned`; empty when `shrinkIdlePins` is off.
-    public var smallPinned: Set<String>
+    /// Rule 9a: ids of the items drawn small (runs of at least two idle items within the pinned
+    /// part or the recency tail of one desktop group). A subset of the ids in `pinned`; empty
+    /// when `shrinkIdlePins` is off.
+    public var smallItems: Set<String>
 
     public init(
         live: [StripItem] = [],
         pinned: [StripItem] = [], recent: [StripItem] = [], pinnedGroupStarts: [Int] = [],
-        loose: [LooseWindowItem] = [], smallPinned: Set<String> = []
+        loose: [LooseWindowItem] = [], smallItems: Set<String> = [], unpinned: Set<String> = []
     ) {
-        self.smallPinned = smallPinned
+        self.unpinned = unpinned
+        self.smallItems = smallItems
         self.live = live
         self.loose = loose
         self.pinned = pinned
@@ -336,6 +350,11 @@ public struct Strip: Sendable, Hashable {
     public static let empty = Strip()
 
     public var isEmpty: Bool { live.isEmpty && pinned.isEmpty && recent.isEmpty && loose.isEmpty }
+
+    /// The pinned items of every desktop group (and full-screen items), in strip order.
+    public var pinnedItems: [StripItem] { pinned.filter { !unpinned.contains($0.id) } }
+    /// Every desktop group's recency tail (rule 10), in strip order.
+    public var tailItems: [StripItem] { pinned.filter { unpinned.contains($0.id) } }
 
     /// Live items, then pinned items, then recent items.
     public var allItems: [StripItem] { live + pinned + recent }

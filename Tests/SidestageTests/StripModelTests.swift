@@ -110,7 +110,7 @@ struct StripModelTests {
         let rig = Rig()
         rig.twoStages()
         rig.model.refresh()
-        let all = rig.model.state.pinned + rig.model.state.recent
+        let all = rig.model.state.pinned
         #expect(all.count == 2)
         #expect(all.filter(\.isActive).map(\.key) == [ItemKey("A")])
         #expect(rig.changes.n >= 1)
@@ -129,7 +129,7 @@ struct StripModelTests {
         let rig = Rig()
         rig.twoStages()
         rig.model.refresh()
-        rig.model.click(itemID: "app:B", anchor: .zero)
+        rig.model.click(itemID: "app:B@1", anchor: .zero)
         await rig.model.lastActionTask?.value
         #expect(rig.activator.activated.count == 1)
         #expect(rig.activator.activated.first?.0 == 2)
@@ -148,11 +148,11 @@ struct StripModelTests {
         var presented: [(AppID, [WindowInfo])] = []
         rig.model.chooserPresenter = { app, windows, _ in presented.append((app, windows)) }
         rig.model.refresh()
-        rig.model.click(itemID: "app:A", anchor: .zero)
+        rig.model.click(itemID: "app:A@1", anchor: .zero)
         #expect(rig.expose.apps == ["A"])
         #expect(presented.isEmpty)
         rig.expose.result = false
-        rig.model.click(itemID: "app:A", anchor: .zero)
+        rig.model.click(itemID: "app:A@1", anchor: .zero)
         #expect(presented.count == 1)
         #expect(Set(presented[0].1.map(\.id)) == [2, 3])
         rig.model.stop()
@@ -169,7 +169,7 @@ struct StripModelTests {
         var presented: [[WindowInfo]] = []
         rig.model.chooserPresenter = { _, windows, _ in presented.append(windows) }
         rig.model.refresh()
-        rig.model.click(itemID: "app:A", anchor: .zero)
+        rig.model.click(itemID: "app:A@1", anchor: .zero)
         let expected = ClickResolver.chooserWindows(for: "A", snapshot: rig.model.snapshot!)
         #expect(presented == [expected])
         #expect(rig.expose.apps.isEmpty)
@@ -180,17 +180,21 @@ struct StripModelTests {
         let rig = Rig()
         rig.twoStages()
         rig.model.refresh()
-        rig.model.togglePin(itemID: "app:A")
+        rig.model.togglePin(itemID: "app:A@1")
         #expect(rig.settings.pinnedKeys == [ItemKey("A")])
         rig.model.refresh(force: true)
-        #expect(rig.model.state.pinned.map(\.key) == [ItemKey("A")])
-        rig.model.togglePin(itemID: "app:B")
+        // A pinned, B in the desktop's recency tail below it.
+        #expect(rig.model.state.pinned.map(\.key) == [ItemKey("A"), ItemKey("B")])
+        #expect(rig.model.state.pinned.map(\.isPinned) == [true, false])
+        #expect(rig.model.state.pinned.map(\.startsTail) == [false, true])
+        #expect(rig.model.state.pinned.allSatisfy { !$0.canMoveUp && !$0.canMoveDown })
+        rig.model.togglePin(itemID: "app:B@1")
         rig.model.refresh(force: true)
         #expect(rig.settings.pinnedKeys == [ItemKey("A"), ItemKey("B")])
-        rig.model.moveUp(itemID: "app:B")
+        rig.model.moveUp(itemID: "app:B@1")
         #expect(rig.settings.pinnedKeys == [ItemKey("B"), ItemKey("A")])
         rig.model.refresh(force: true)
-        rig.model.moveDown(itemID: "app:B")
+        rig.model.moveDown(itemID: "app:B@1")
         #expect(rig.settings.pinnedKeys == [ItemKey("A"), ItemKey("B")])
         rig.model.stop()
     }
@@ -203,10 +207,10 @@ struct StripModelTests {
         rig.events.handler?(.windowsChanged)
         // Published only once two samples 150 ms apart agree (see StripModel "Settling").
         // Waits for the result instead of a fixed time: under load the main actor runs late.
-        for _ in 0..<60 where (rig.model.state.pinned + rig.model.state.recent).count != 2 {
+        for _ in 0..<60 where rig.model.state.pinned.count != 2 {
             try await Task.sleep(for: .milliseconds(50))
         }
-        #expect((rig.model.state.pinned + rig.model.state.recent).count == 2)
+        #expect(rig.model.state.pinned.count == 2)
         rig.model.stop()
     }
 
@@ -243,7 +247,7 @@ struct StripModelTests {
         #expect(rig.model.state.isEmpty)
         rig.model.overviewIsShowing = { false }
         rig.model.refresh()
-        #expect((rig.model.state.pinned + rig.model.state.recent).count == 2)
+        #expect(rig.model.state.pinned.count == 2)
         rig.model.stop()
     }
 
@@ -296,7 +300,7 @@ struct StripModelTests {
         rig.reader.active = [1]
         rig.reader.parked = []
         rig.model.refresh()
-        #expect(rig.model.state.recent.map(\.key.rawValue) == ["A"])
+        #expect(rig.model.state.pinned.map(\.key.rawValue) == ["A"])
 
         // Back to Space 2 while Stage Manager animates: no parked stages, everything on screen.
         rig.inventory.space = SpaceInfo(id: 2, kind: .user)
@@ -304,17 +308,17 @@ struct StripModelTests {
         rig.reader.parked = []
         rig.events.handler?(.activeSpaceChanged)
         let remembered = ["C+D", "E"]
-        #expect(rig.model.state.recent.map(\.key.rawValue).sorted() == remembered)
-        #expect(rig.model.state.recent.first { $0.isActive }?.key.rawValue == "C+D")
+        #expect(rig.model.state.pinned.map(\.key.rawValue).sorted() == remembered)
+        #expect(rig.model.state.pinned.first { $0.isActive }?.key.rawValue == "C+D")
         try await Task.sleep(for: .milliseconds(500))
-        #expect(rig.model.state.recent.map(\.key.rawValue).sorted() == remembered)
+        #expect(rig.model.state.pinned.map(\.key.rawValue).sorted() == remembered)
 
         // The animation ends with stage [5] active: the real reading replaces the remembered one.
         rig.reader.active = [5]
         rig.reader.parked = [[3, 4]]
         rig.events.handler?(.windowsChanged)
         try await Task.sleep(for: .milliseconds(500))
-        #expect(rig.model.state.recent.first { $0.isActive }?.key.rawValue == "E")
+        #expect(rig.model.state.pinned.first { $0.isActive }?.key.rawValue == "E")
         rig.model.stop()
     }
 
@@ -329,7 +333,7 @@ struct StripModelTests {
         rig.reader.active = [1, 2]
         rig.reader.parked = [[3], [4]]
         rig.model.start()
-        let keys = { (rig.model.state.pinned + rig.model.state.recent).map(\.key.rawValue).sorted() }
+        let keys = { rig.model.state.pinned.map(\.key.rawValue).sorted() }
         #expect(keys() == ["A", "A+B", "C"])
 
         // Off: no parked stages read, every app one item, the frontmost app's item active —
@@ -344,7 +348,7 @@ struct StripModelTests {
         }
         #expect(keys() == ["A", "B", "C"])
         #expect(Date().timeIntervalSince(started) < 2)
-        #expect((rig.model.state.pinned + rig.model.state.recent).first { $0.isActive }?.key.rawValue == "A")
+        #expect(rig.model.state.pinned.first { $0.isActive }?.key.rawValue == "A")
         #expect(rig.reader.calls == calls)
 
         // A Space switch while off shows the fresh reading, not remembered stages.
@@ -389,10 +393,11 @@ struct StripModelTests {
             WindowInfo(id: 9, appID: "F", appName: "F", spaceID: 9, spaceKind: .fullscreen, order: 0))
         rig.inventory.space = SpaceInfo(id: 9, kind: .fullscreen)
         rig.model.refresh()
-        let all = rig.model.state.pinned + rig.model.state.recent
+        let all = rig.model.state.pinned
         #expect(all.filter(\.isActive).map(\.id) == ["fullscreen:9"])
-        #expect(Set(rig.model.state.recent.map(\.key)) == [ItemKey("A"), ItemKey("B")])
-        #expect(rig.model.state.recent.allSatisfy { !$0.isActive })
+        let desktop = all.filter { $0.id.hasPrefix("app:") }
+        #expect(Set(desktop.map(\.key)) == [ItemKey("A"), ItemKey("B")])
+        #expect(desktop.allSatisfy { !$0.isActive && $0.elsewhereBadge != nil })
     }
 
     @Test func builderSkipsStageReaderOnFullScreen() {
@@ -415,7 +420,7 @@ struct StripModelTests {
         rig.reader.active = [1]
         rig.reader.parked = [[2]]
         rig.model.refresh()
-        for id in ["app:C", "app:A", "app:D", "app:B"] {
+        for id in ["app:C@2", "app:A@1", "app:D@2", "app:B@1"] {
             rig.model.togglePin(itemID: id)
             rig.model.refresh(force: true)
         }
@@ -427,14 +432,14 @@ struct StripModelTests {
         #expect(pinned.map(\.canMoveDown) == [true, false, true, false])
 
         // Across a group border nothing moves.
-        rig.model.moveUp(itemID: "app:C")
-        rig.model.moveDown(itemID: "app:B")
+        rig.model.moveUp(itemID: "app:C@2")
+        rig.model.moveDown(itemID: "app:B@1")
         #expect(rig.settings.pinnedKeys.map(\.rawValue) == ["C", "A", "D", "B"])
 
-        rig.model.moveUp(itemID: "app:D")
+        rig.model.moveUp(itemID: "app:D@2")
         rig.model.refresh(force: true)
         #expect(rig.model.state.pinned.map(\.key.rawValue) == ["A", "B", "D", "C"])
-        rig.model.moveDown(itemID: "app:A")
+        rig.model.moveDown(itemID: "app:A@1")
         rig.model.refresh(force: true)
         #expect(rig.model.state.pinned.map(\.key.rawValue) == ["B", "A", "D", "C"])
         #expect(rig.model.state.pinned.map(\.startsGroup) == [false, false, true, false])
@@ -468,7 +473,7 @@ struct StripModelTests {
         rig.reader.parked = [[2], [3], [4, 5]]
         rig.front.order = ["A", "B"]
         rig.model.refresh()
-        let all = rig.model.state.pinned + rig.model.state.recent
+        let all = rig.model.state.pinned
         let layers = Dictionary(uniqueKeysWithValues: all.map { ($0.key.rawValue, $0.pileLayers) })
         #expect(all.map(\.hasMultiWindowLook) == [true, true])
         #expect(layers == ["A": 2, "B": 3])
@@ -481,7 +486,7 @@ struct StripModelTests {
         rig.model.refresh()
         #expect(rig.model.state.loose.map(\.id) == ["loose:menu.app"])
         #expect(rig.model.state.loose.first?.windowCount == 2)
-        #expect((rig.model.state.pinned + rig.model.state.recent).count == 2)
+        #expect(rig.model.state.pinned.count == 2)
 
         rig.model.clickLoose(itemID: "loose:menu.app")
         await rig.model.lastActionTask?.value
@@ -533,21 +538,23 @@ struct StripModelTests {
         ]
         rig.inventory.order = [1, 5, 2]
         rig.model.refresh()
-        for id in ["app:A", "app:C"] {
+        for id in ["app:A@1", "app:C@2"] {
             rig.model.togglePin(itemID: id)
             rig.model.refresh(force: true)
         }
         let pinned = rig.model.state.pinned
-        #expect(pinned.map(\.id) == ["app:A", "fullscreen:9", "app:C"])
-        #expect(pinned.map(\.startsGroup) == [false, true, true])
-        #expect(pinned.map(\.fullScreenTitle) == [nil, "Film", nil])
-        #expect(pinned.map(\.hasMultiWindowLook) == [false, false, false])
+        // Desktop 1: pinned A, then B in its recency tail; A full screen; desktop 2: pinned C.
+        #expect(pinned.map(\.id) == ["app:A@1", "app:B@1", "fullscreen:9", "app:C@2"])
+        #expect(pinned.map(\.startsGroup) == [false, false, true, true])
+        #expect(pinned.map(\.isPinned) == [true, false, false, true])
+        #expect(pinned.map(\.fullScreenTitle) == [nil, nil, "Film", nil])
+        #expect(pinned.map(\.hasMultiWindowLook) == [false, false, false, false])
         #expect(pinned.allSatisfy { !$0.canMoveUp && !$0.canMoveDown })
 
         // It cannot be pinned or moved, and does not disturb moving its neighbours.
         rig.model.togglePin(itemID: "fullscreen:9")
-        rig.model.moveDown(itemID: "app:A")
-        rig.model.moveUp(itemID: "app:C")
+        rig.model.moveDown(itemID: "app:A@1")
+        rig.model.moveUp(itemID: "app:C@2")
         #expect(rig.settings.pinnedKeys.map(\.rawValue) == ["A", "C"])
 
         rig.model.click(itemID: "fullscreen:9", anchor: .zero)
@@ -556,8 +563,9 @@ struct StripModelTests {
 
         rig.settings.settings.showFullScreenWindows = false
         rig.model.refresh(force: true)
-        #expect(rig.model.state.pinned.map(\.id) == ["app:A", "app:C"])
-        #expect(rig.model.state.pinned.first?.hasMultiWindowLook == true)
+        // The full-screen window is a window of its Space: A has an item there too (rule 9).
+        #expect(rig.model.state.pinned.map(\.id) == ["app:A@1", "app:B@1", "app:A@5", "app:C@2"])
+        #expect(rig.model.state.pinned.first?.hasMultiWindowLook == false)
         rig.model.stop()
     }
 
@@ -574,12 +582,12 @@ struct StripModelTests {
         let reads = rig.reader.calls
         let changes = rig.changes.n
         rig.model.statusCenter.set(call(), for: "B", source: .api)
-        let b = (rig.model.state.pinned + rig.model.state.recent).first { $0.id == "app:B" }
+        let b = rig.model.state.pinned.first { $0.id == "app:B@1" }
         #expect(b?.look(at: 0)?.badge == .symbol("mic.fill", .red))
         #expect(rig.reader.calls == reads)
         #expect(rig.changes.n == changes + 1)
         rig.model.statusCenter.clear(app: "B", source: .api)
-        #expect((rig.model.state.pinned + rig.model.state.recent).allSatisfy { $0.looks.isEmpty })
+        #expect(rig.model.state.pinned.allSatisfy { $0.looks.isEmpty })
         #expect(rig.reader.calls == reads)
     }
 
@@ -587,17 +595,17 @@ struct StripModelTests {
         let rig = Rig()
         rig.twoStages()
         rig.model.refresh()
-        #expect(rig.model.state.recent.map(\.id) == ["app:A", "app:B"])
+        #expect(rig.model.state.pinned.map(\.id) == ["app:A@1", "app:B@1"])
         rig.model.statusCenter.set(call(.top), for: "B", source: .mic)
-        #expect(rig.model.state.live.map(\.id) == ["app:B"])
+        #expect(rig.model.state.live.map(\.id) == ["app:B@1"])
         #expect(rig.model.state.live.first?.isLive == true)
-        #expect(rig.model.state.recent.map(\.id) == ["app:A"])
+        #expect(rig.model.state.pinned.map(\.id) == ["app:A@1"])
         // Cannot be pinned while live.
-        rig.model.togglePin(itemID: "app:B")
+        rig.model.togglePin(itemID: "app:B@1")
         #expect(rig.settings.pinnedKeys.isEmpty)
         rig.model.statusCenter.clear(app: "B", source: .mic)
         #expect(rig.model.state.live.isEmpty)
-        #expect(rig.model.state.recent.map(\.id) == ["app:A", "app:B"])
+        #expect(rig.model.state.pinned.map(\.id) == ["app:A@1", "app:B@1"])
     }
 
     @Test func expiredStatusesLeaveTheLiveSection() {
@@ -609,7 +617,7 @@ struct StripModelTests {
         top.startedAt = clock.now
         top.expiresAt = clock.now.addingTimeInterval(30)
         rig.model.statusCenter.set(top, for: "A", source: .api)
-        #expect(rig.model.state.live.map(\.id) == ["app:A"])
+        #expect(rig.model.state.live.map(\.id) == ["app:A@1"])
         clock.advance(31)
         #expect(rig.model.state.live.isEmpty)
     }
@@ -645,7 +653,7 @@ struct StripModelTests {
         rig.model.openURL = { opened.append($0) }
         rig.model.statusCenter.set(
             call(.keep, state: "attention", open: "https://example.com/news"), for: "B", source: .announce)
-        rig.model.click(itemID: "app:B", anchor: .zero)
+        rig.model.click(itemID: "app:B@1", anchor: .zero)
         await rig.model.lastActionTask?.value
         #expect(opened == [URL(string: "https://example.com/news")!])
         #expect(rig.activator.activated.isEmpty)
@@ -653,7 +661,7 @@ struct StripModelTests {
 
         // Without a link the click clears the mark and does what it always does.
         rig.model.statusCenter.set(call(.keep, state: "attention"), for: "B", source: .announce)
-        rig.model.click(itemID: "app:B", anchor: .zero)
+        rig.model.click(itemID: "app:B@1", anchor: .zero)
         await rig.model.lastActionTask?.value
         #expect(rig.model.statusCenter.resolved["B"] == nil)
         #expect(rig.activator.activated.map(\.0) == [2])

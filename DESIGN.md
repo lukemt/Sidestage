@@ -61,49 +61,55 @@ windows never seen on the current Space (only if the cache proves too thin).
 4. Each stage has an app set. Stages with an identical app set merge into one item.
    So two Chrome-only stages are one Chrome item; a Chrome+Outlook stage is a separate two-icon item.
 5. Icons inside an item are ordered by window recency (front-to-back order), most recent first.
-6. **Multi-window look** applies to an item when it has more than one stage, or when it is a
-   single-app item whose app also has windows on other Spaces (including full-screen Spaces).
-   Several windows of one app inside one stage are not "multi".
+6. **Multi-window look** applies to an item when it has more than one stage. Several windows
+   of one app inside one stage are not "multi". With other Spaces shown (rule 12) the windows on
+   other desktops do not count: they have items of their own there (rule 9).
 6a. The pile of the multi-window look has two layers when it stands for exactly two windows and
-   three layers otherwise. A single-app item stands for every window of its app on every Space,
-   a multi-app item for its stages.
+   three layers otherwise. An item of a desktop stands for its windows on that desktop, a
+   multi-app item for its stages.
 7. An item is **active** when it contains the active stage. No active stage, no highlight.
    Which app is frontmost does not matter (helper apps such as Raycast must not move the highlight).
 
 ### Ordering and sections
-8. Recency: each time the active stage changes, its item gets the next value of a counter.
-   Items are ordered by that stamp, newest first. Items never stamped come after, ordered by the
-   system's front-to-back app order (best-ranked app in the item).
-9. **Pinned part** (top): items whose key is pinned. Not counted toward the cap. It is drawn as
-   one group per Space, in the Mission Control order of the Spaces (left to right = top to
-   bottom, full-screen Spaces at their own place). The order never depends on which Space is
-   current, so the groups do not move on a Space switch; other Spaces appear only with rule 12. Inside a group the user's fixed order applies, and
-   "move up / down" stays inside the group. An other-Space item belongs to the Space of its
-   front window, the one that also gives it its badge.
-9a. **Idle pins**, setting `shrinkIdlePins` (default off): every item outside the live section
-    has a place in the recency order of rule 8 (0 = most recent). A pinned app item is idle
-    when its place is at least `idleRank` (default 5, 2–20), it is not active, none of its apps
-    has a status (rule 19) and its key is not in `fullSizePins` (context menu "Keep Full
-    Size"). Inside a pinned group, every run of two or more consecutive idle items is drawn
-    small: half-size icons, two per line, in pinned order, an odd last one on the left. A lone
-    idle item stays full size; full-screen items are never idle and end a run. Nothing opens
-    or folds: a small icon is clicked like any item (rules 14–16), becomes the most recent and
-    so grows back; it shrinks again once it has fallen back to `idleRank`.
-10. **Recent part**: all other items in recency order, capped at `maxRecent` (default 3). One
-    list, not grouped by Space.
-10a. **Section gap**: the pinned groups and the recent part are separated by a gap of
+8. Recency, per desktop: each time the active stage changes, its item gets the next value of a
+   counter, stamped for the item's key **on the current desktop**, so using an app on one
+   desktop does not lift its item on another. Items are ordered by that stamp, newest first.
+   Items never stamped come after, ordered by the system's front-to-back app order (best-ranked
+   app in the item).
+9. **Desktop groups**: the strip below the live section is one group per desktop, in the Mission
+   Control order of the Spaces (left to right = top to bottom, full-screen Spaces at their own
+   place). The order never depends on which Space is current, so the groups do not move on a
+   Space switch; other desktops appear only with rule 12. An app with windows on several
+   desktops has an item on each of them (id `app:<key>@<space>`), standing for its windows
+   there. A group is its **pinned items** (key pinned, the user's fixed order, not counted
+   toward the cap; "move up / down" stays inside the group), then its **recency tail**
+   (rule 10). Pinning an item pins its key, so the app is pinned in every group it is in.
+9a. **Idle items**, setting `shrinkIdlePins` (default off): every item outside the live section
+    has a place in the recency order of rule 8 (0 = most recent). An app item is idle when its
+    place is at least `idleRank` (default 5, 2–20), it is not active, none of its apps has a
+    status (rule 19) and its key is not in `fullSizePins` (context menu "Keep Full Size").
+    Inside a group's pinned items, and separately inside its recency tail, every run of two or
+    more consecutive idle items is drawn small: half-size icons, two per line, in order, an odd
+    last one on the left. A run never spans the pinned items and the tail. A lone idle item
+    stays full size; full-screen items are never idle and end a run. Nothing opens or folds: a
+    small icon is clicked like any item (rules 14–16), becomes the most recent and so grows
+    back; it shrinks again once it has fallen back to `idleRank`.
+10. **Recency tail**: a desktop's other items in its recency order (rule 8), capped at
+    `maxRecent` per desktop (default 3). There is no separate recent part.
+10a. **Section gap**: the live section and each desktop group are separated by a gap of
     `sectionSpacing` points (default 24, 0–32), with a thin line in it when `showSectionDivider`
     is on (default off).
 11. Pinned order is stored as a fractional rank per item key; inserting between two neighbours
     takes the midpoint, with renumbering when precision runs out.
-12. Other Spaces, setting `showOtherSpaces` (default on). Off: only the current Space. On: apps
-    whose windows are all on other Spaces are added as single-app items — in the pinned part
-    if pinned, else in the recent part — drawn dimmed with a desktop-number badge. Such an item
-    has the multi-window look only when the app has more than one window; with one window a
-    click activates it directly (the system switches Space). Stages on other Spaces cannot be
-    read, so the tracker's memory is used: windows last seen together in a stage holding several
-    apps form a multi-app item (merged by app set like rule 4). A Space not visited since launch
-    has no remembered stages and shows per app.
+12. Other Spaces, setting `showOtherSpaces` (default on). Off: only the current Space, one
+    group. On: every desktop with windows gets its group (rule 9); its items are drawn dimmed
+    with a desktop-number badge, and an app whose windows here are all minimized gets one too.
+    Such an item has the multi-window look only when the app has more than one window on that
+    desktop; with one window a click activates it directly (the system switches Space), with
+    more the chooser lists that desktop's windows only. Stages on other Spaces cannot be read,
+    so the tracker's memory is used: windows last seen together in a stage holding several apps
+    form a multi-app item (merged by app set like rule 4). A Space not visited since launch has
+    no remembered stages and shows per app.
 13. On a full-screen Space the strip is there too: that Space has no stages, so every app is an
     app on another Space (rule 12), the full-screen window's own item (rule 18) is the active
     one, and nothing is stamped (rule 8). The remembered stages are neither used nor changed.
@@ -146,8 +152,8 @@ windows never seen on the current Space (only if the cache proves too thin).
     its start the earliest. An `api` status expires after its `ttl` (default 30 s, at most
     3600 s) unless it is sent again, so a helper that died leaves nothing behind.
 20. **Live section**, above the pinned groups at the section gap. For each app whose prominence
-    is `top`, the item holding the app's front window moves there: it leaves the pinned or
-    recent part and returns when the status ends (same item id, so it slides). An app whose
+    is `top`, the item holding the app's front window moves there: it and the app's items on
+    other desktops leave their groups and return when the status ends (same item id, so it slides). An app whose
     windows are all on other Spaces is shown there too, even with `showOtherSpaces` off; an app
     that is full screen only goes there with its full-screen item. Order: start of the status,
     oldest first. Live items do not count toward `maxRecent` and cannot be pinned or moved.

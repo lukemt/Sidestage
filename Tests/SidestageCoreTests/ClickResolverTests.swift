@@ -292,4 +292,24 @@ import Testing
             hasMultiWindowLook: false)
         #expect(ClickResolver.resolve(item, snapshot: snap, mode: .automatic) == .activateWindow(5))
     }
+
+    @Test func itemOfADesktopChoosesAmongItsWindowsThereOnly() {
+        // com.a: one window here, two on desktop 3, one on desktop 4.
+        let windows = [
+            Self.win(1, space: 1), Self.win(5, space: 3, order: 0), Self.win(6, space: 3, order: 1),
+            Self.win(7, space: 4),
+        ]
+        let snap = Self.snap(windows)
+        let onThree = AppGroupItem(
+            key: ItemKey("com.a"), appIDs: ["com.a"], stages: [], isActive: false,
+            hasMultiWindowLook: true, elsewhereWindowIDs: [5, 6], spaceID: 3)
+        #expect(ClickResolver.resolve(onThree, snapshot: snap, mode: .windowList)
+            == .windowList(appID: "com.a", windows: [windows[1], windows[2]]))
+        let onFour = AppGroupItem(
+            key: ItemKey("com.a"), appIDs: ["com.a"], stages: [], isActive: false,
+            hasMultiWindowLook: false, elsewhereWindowIDs: [7], spaceID: 4)
+        for mode in MultiWindowClick.allCases {
+            #expect(ClickResolver.resolve(onFour, snapshot: snap, mode: mode) == .activateWindow(7))
+        }
+    }
 }

@@ -89,8 +89,11 @@ struct StripItemViewModel: Identifiable, Equatable {
     /// Rule 23: the status look of each app, in the same order as `icons`; empty or nil where
     /// an app has no status (or one that changes nothing).
     var looks: [StatusLook?] = []
-    /// Rule 9a: an idle pinned item drawn as a half-size icon, two per row.
+    /// Rule 9a: an idle item drawn as a half-size icon, two per row.
     var isSmall: Bool = false
+    /// Rule 10: the first item of a desktop group's recency tail; a small one never shares a
+    /// line with the pinned item above it.
+    var startsTail: Bool = false
     /// Rule 9a: the context menu offers "Keep Full Size" (pinned item, shrinking on) …
     var showsFullSizeToggle: Bool = false
     /// … and this is its state.

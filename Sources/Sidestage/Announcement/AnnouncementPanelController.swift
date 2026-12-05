@@ -236,7 +236,10 @@ final class AnnouncementPanelController: AnnouncementPresenting {
     nonisolated static func targetItemID(
         for app: AppID, live: [StripItemViewModel], pinned: [StripItemViewModel], recent: [StripItemViewModel]
     ) -> String? {
-        (live + pinned + recent).first { $0.key.appIDs.contains(app) || $0.id == "status:" + app }?.id
+        // An app can have an item on several desktops (rule 9): the live one, else the one on
+        // the current desktop (no desktop badge), else the first.
+        let matches = (live + pinned + recent).filter { $0.key.appIDs.contains(app) || $0.id == "status:" + app }
+        return (matches.first { $0.isLive } ?? matches.first { $0.elsewhereBadge == nil } ?? matches.first)?.id
     }
 
     /// The panel frame for content of `contentSize`: centred horizontally, its centre at

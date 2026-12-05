@@ -40,10 +40,12 @@ To update, pull and run `scripts/run.sh` again.
 
 ## What it shows
 
-- **Pinned part** (top): items you pinned, one group per desktop, in the order of the
-  desktops in Mission Control.
-- **Recent part**: every other stage, most recently used first, up to a limit you set.
+- **One group per desktop**, in the order of the desktops in Mission Control: first the
+  items you pinned, then that desktop's other items, most recently used there first, up to
+  a limit you set. An app with windows on several desktops shows up in each of their groups.
 - **Apps on other desktops**: drawn dimmed. A click goes to that desktop.
+- **Idle items** (optional): items you have not used lately shrink to half-size icons, two
+  per line.
 - **Stack look**: an app with several windows is drawn as a small pile. A click opens
   App Exposé or a window list.
 - **Full-screen windows**: each one is an item of its own, the app icon on a small dark

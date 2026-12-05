@@ -15,19 +15,29 @@ public enum StripComposer {
         settings: SidestageSettings,
         elsewhereStages: [[WindowID]] = [],
         fullScreenWindows: [WindowInfo] = [],
-        statuses: [AppID: AppStatus] = [:]
+        statuses: [AppID: AppStatus] = [:],
+        placedStamps: [PlacedKey: UInt64]? = nil
     ) -> Strip {
         let loose = settings.showLooseWindows ? looseItems(snapshot: snapshot) : []
+        let here = snapshot.currentSpaceID
+        let perDesktop = settings.showOtherSpaces
 
-        // Current-Space items, de-duplicated by key (first wins).
+        // Current-Space items, de-duplicated by key (first wins). With other Spaces shown they
+        // are this desktop's items (rule 9): windows elsewhere have items of their own there,
+        // so they give no multi-window look here (rule 6).
         var seenCurrent = Set<ItemKey>()
         var current: [AppGroupItem] = []
-        for item in items where seenCurrent.insert(item.key).inserted {
+        for var item in items where seenCurrent.insert(item.key).inserted {
+            if perDesktop {
+                item.spaceID = here
+                if item.stages.count <= 1 { item.hasMultiWindowLook = false }
+            }
             current.append(item)
         }
 
-        // Rule 12: items whose windows are all on other Spaces. Also needed for live apps when
-        // the user does not want other Spaces (rule 20); then only the live ones are shown.
+        // Rule 12: items of other Spaces, one per app (or remembered mixed stage) and desktop.
+        // Also needed for live apps when the user does not want other Spaces (rule 20); then
+        // only the live ones are shown.
         let hasTopStatus = statuses.values.contains { $0.prominence == .top }
         let elsewhere: [AppGroupItem] =
             settings.showOtherSpaces || hasTopStatus
@@ -36,7 +46,7 @@ public enum StripComposer {
             : []
         let extras = settings.showOtherSpaces ? elsewhere : []
 
-        // Rules 20 and 22: the live section. Its items leave the pinned and recent parts.
+        // Rules 20 and 22: the live section. Its apps leave every desktop group.
         let live = liveItems(
             statuses: statuses, current: current, elsewhere: elsewhere, snapshot: snapshot,
             fullScreenWindows: fullScreenWindows)
@@ -44,21 +54,44 @@ public enum StripComposer {
         let liveFullScreen = Set(live.compactMap { $0.fullScreen?.windowID })
         let candidates = (current + extras).filter { !liveKeys.contains($0.key) }
 
-        // Rule 9: pinned part, in pinned order, not counted toward the cap.
-        var pinnedCandidates: [ItemKey: AppGroupItem] = [:]
-        for item in candidates where pinnedCandidates[item.key] == nil {
-            pinnedCandidates[item.key] = item
+        // Rule 8: recency of an item on its desktop.
+        func stamp(_ item: AppGroupItem) -> UInt64? {
+            guard let placedStamps else { return recencyStamps[item.key] }
+            return placedStamps[PlacedKey(key: item.key, space: item.spaceID ?? here)]
         }
-        // One group per Space, each in pinned order.
-        var seenPinned = Set<ItemKey>()
-        var groups: [SpaceID: (index: Int?, items: [StripItem])] = [:]
-        for key in pinnedKeys where seenPinned.insert(key).inserted {
-            guard let item = pinnedCandidates[key] else { continue }
-            if let home = homeWindow(of: item, snapshot: snapshot) {
-                groups[home.spaceID, default: (home.spaceIndex, [])].items.append(.appGroup(item))
-            } else {
-                groups[snapshot.currentSpaceID, default: (nil, [])].items.append(.appGroup(item))
+
+        // Rules 9 and 10: one group per desktop, its pinned items in pinned order, then its
+        // other items by recency, capped. Rule 21: items of apps with a `keep` (or higher)
+        // status are never cut and do not count toward the cap.
+        var pinnedOrder: [ItemKey: Int] = [:]
+        for (index, key) in pinnedKeys.enumerated() where pinnedOrder[key] == nil {
+            pinnedOrder[key] = index
+        }
+        var bySpace: [SpaceID: [AppGroupItem]] = [:]
+        var seenIDs = Set<String>()
+        for item in candidates where seenIDs.insert(StripItem.appGroup(item).id).inserted {
+            bySpace[item.spaceID ?? here, default: []].append(item)
+        }
+        let kept = Set(statuses.filter { $0.value.prominence >= .keep }.keys)
+        var groups: [SpaceID: (pinned: [StripItem], tail: [StripItem])] = [:]
+        for (space, members) in bySpace {
+            let pinnedHere = members
+                .filter { pinnedOrder[$0.key] != nil }
+                .sorted { pinnedOrder[$0.key]! < pinnedOrder[$1.key]! }
+            let others = recencySorted(
+                members.filter { pinnedOrder[$0.key] == nil }, stamp: stamp,
+                appFrontOrder: snapshot.appFrontOrder)
+            var tail: [StripItem] = []
+            var cappedCount = 0
+            for item in others {
+                if !item.appIDs.contains(where: kept.contains) {
+                    guard cappedCount < settings.effectiveMaxRecent else { continue }
+                    cappedCount += 1
+                }
+                tail.append(.appGroup(item))
             }
+            guard !pinnedHere.isEmpty || !tail.isEmpty else { continue }
+            groups[space] = (pinnedHere.map { .appGroup($0) }, tail)
         }
         // Rule 18: every full-screen window is an item at the place of its own Space (on a
         // full-screen Space its own window too, rule 13).
@@ -68,7 +101,7 @@ public enum StripComposer {
         where !window.appID.isEmpty && !liveFullScreen.contains(window.id)
             && groups[window.spaceID] == nil && seenFullScreen.insert(window.id).inserted {
             fullScreenSpaces.insert(window.spaceID)
-            groups[window.spaceID] = (nil, [.fullScreen(fullScreenItem(window))])
+            groups[window.spaceID] = ([.fullScreen(fullScreenItem(window))], [])
         }
         // Groups follow the Space order of Mission Control, the current Space at its own place.
         // Spaces missing from that order: the current one first, then desktops by number.
@@ -76,79 +109,70 @@ public enum StripComposer {
         for (index, space) in snapshot.spaceOrder.enumerated() where position[space] == nil {
             position[space] = index
         }
+        var spaceIndex: [SpaceID: Int] = [:]
+        for window in snapshot.windows where spaceIndex[window.spaceID] == nil {
+            if let index = window.spaceIndex { spaceIndex[window.spaceID] = index }
+        }
         func rank(_ space: SpaceID) -> (Int, Int, Int, SpaceID) {
             (
                 position[space] ?? Int.max,
-                space == snapshot.currentSpaceID ? 0 : 1,
-                groups[space]?.index ?? Int.max,
+                space == here ? 0 : 1,
+                spaceIndex[space] ?? Int.max,
                 space
             )
         }
         var pinned: [StripItem] = []
         var pinnedGroupStarts: [Int] = []
+        var tailStarts: [Int] = []
+        var unpinned: Set<String> = []
         var previous: SpaceID?
         for space in groups.keys.sorted(by: { rank($0) < rank($1) }) {
             // Full-screen windows next to each other form one group.
             let joins = previous.map { fullScreenSpaces.contains($0) } == true
                 && fullScreenSpaces.contains(space)
             if !pinned.isEmpty && !joins { pinnedGroupStarts.append(pinned.count) }
-            pinned += groups[space]?.items ?? []
+            let group = groups[space] ?? ([], [])
+            pinned += group.pinned
+            if !group.tail.isEmpty { tailStarts.append(pinned.count) }
+            unpinned.formUnion(group.tail.map(\.id))
+            pinned += group.tail
             previous = space
         }
 
-        // Rule 10: recent part, capped, excluding every pinned key. Rule 21: items of apps with
-        // a `keep` (or higher) status are never cut and do not count toward the cap.
-        var recentCandidates = candidates
-        let pinnedSet = Set(pinnedKeys)
-        recentCandidates.removeAll { pinnedSet.contains($0.key) }
-        let sorted = recencySorted(
-            recentCandidates,
-            recencyStamps: recencyStamps,
-            appFrontOrder: snapshot.appFrontOrder
-        )
-        let kept = Set(statuses.filter { $0.value.prominence >= .keep }.keys)
-        var recent: [StripItem] = []
-        var cappedCount = 0
-        for item in sorted {
-            if !item.appIDs.contains(where: kept.contains) {
-                guard cappedCount < settings.effectiveMaxRecent else { continue }
-                cappedCount += 1
-            }
-            recent.append(.appGroup(item))
-        }
-
-        // Rule 9a: idle pinned items next to each other are drawn small.
-        var smallPinned: Set<String> = []
+        // Rule 9a: idle items next to each other are drawn small, the pinned part and the
+        // recency tail of a group each on their own.
+        var smallItems: Set<String> = []
         if settings.shrinkIdlePins {
             let ranked = recencySorted(
-                candidates, recencyStamps: recencyStamps, appFrontOrder: snapshot.appFrontOrder)
-            var rankOf: [ItemKey: Int] = [:]
-            for (index, item) in ranked.enumerated() where rankOf[item.key] == nil {
-                rankOf[item.key] = index
+                candidates, stamp: stamp, appFrontOrder: snapshot.appFrontOrder)
+            var rankOf: [String: Int] = [:]
+            for (index, item) in ranked.enumerated() {
+                let id = StripItem.appGroup(item).id
+                if rankOf[id] == nil { rankOf[id] = index }
             }
-            smallPinned = smallPinnedIDs(
-                pinned: pinned, groupStarts: pinnedGroupStarts, rankOf: rankOf,
+            smallItems = smallItemIDs(
+                items: pinned, breaks: pinnedGroupStarts + tailStarts, rankOf: rankOf,
                 settings: settings, statuses: statuses)
         }
 
         var strip = Strip(
-            live: live, pinned: pinned, recent: recent, pinnedGroupStarts: pinnedGroupStarts,
-            loose: loose, smallPinned: smallPinned)
+            live: live, pinned: pinned, recent: [], pinnedGroupStarts: pinnedGroupStarts,
+            loose: loose, smallItems: smallItems, unpinned: unpinned)
         for index in strip.live.indices { strip.live[index] = counted(strip.live[index], snapshot) }
         for index in strip.pinned.indices { strip.pinned[index] = counted(strip.pinned[index], snapshot) }
-        for index in strip.recent.indices { strip.recent[index] = counted(strip.recent[index], snapshot) }
         return strip
     }
 
-    /// Rule 9a: the pinned app items drawn small. An item is idle when its place in the recency
-    /// order (`rankOf`, 0 = most recent) is at least `settings.effectiveIdleRank`, it is not
+    /// Rule 9a: the app items drawn small. An item is idle when its place in the recency order
+    /// (`rankOf` by item id, 0 = most recent) is at least `settings.effectiveIdleRank`, it is not
     /// active, none of its apps has a status and its key is not in `settings.fullSizePins`.
-    /// Within each Space group (bounded by `groupStarts`) every run of at least two consecutive
-    /// idle items is small; full-screen items are never idle and break a run.
-    public static func smallPinnedIDs(
-        pinned: [StripItem],
-        groupStarts: [Int],
-        rankOf: [ItemKey: Int],
+    /// Every run of at least two consecutive idle items between two `breaks` (indices where a
+    /// desktop group or its recency tail begins) is small; full-screen items are never idle and
+    /// break a run.
+    public static func smallItemIDs(
+        items: [StripItem],
+        breaks: [Int],
+        rankOf: [String: Int],
         settings: SidestageSettings,
         statuses: [AppID: AppStatus] = [:]
     ) -> Set<String> {
@@ -158,7 +182,7 @@ public enum StripComposer {
         func isIdle(_ item: StripItem) -> Bool {
             guard let group = item.appGroup, !group.isActive, !fullSize.contains(group.key),
                   !group.appIDs.contains(where: { statuses[$0] != nil }),
-                  let rank = rankOf[group.key]
+                  let rank = rankOf[item.id]
             else { return false }
             return rank >= threshold
         }
@@ -168,8 +192,8 @@ public enum StripComposer {
             if run.count >= 2 { result.formUnion(run) }
             run = []
         }
-        let starts = Set(groupStarts)
-        for (index, item) in pinned.enumerated() {
+        let starts = Set(breaks)
+        for (index, item) in items.enumerated() {
             if starts.contains(index) { flush() }
             if isIdle(item) { run.append(item.id) } else { flush() }
         }
@@ -254,7 +278,13 @@ public enum StripComposer {
     /// for every window of its app on every Space; a multi-app item for its stages.
     private static func counted(_ item: StripItem, _ snapshot: SystemSnapshot) -> StripItem {
         guard var group = item.appGroup, group.hasMultiWindowLook else { return item }
-        if group.appIDs.count == 1, let app = group.appIDs.first {
+        if group.appIDs.count == 1, group.spaceID != nil {
+            // An item of one desktop stands for its windows there.
+            let own = group.stages.isEmpty
+                ? group.elsewhereWindowIDs.count
+                : group.stages.reduce(0) { $0 + $1.windowIDs.count }
+            group.multiWindowCount = max(2, own)
+        } else if group.appIDs.count == 1, let app = group.appIDs.first {
             group.multiWindowCount = max(2, snapshot.windows(of: app).count)
         } else {
             group.multiWindowCount = max(2, group.stages.count)
@@ -290,11 +320,13 @@ public enum StripComposer {
         return ClickResolver.chooserWindows(for: app, snapshot: snapshot).first
     }
 
-    /// Rule 12: items for windows on other Spaces, sorted by key.
+    /// Rule 12: items for windows on other Spaces, one per app (or remembered mixed stage) and
+    /// desktop, sorted by key, then desktop.
     ///
     /// `elsewhereStages` are remembered stages on other Spaces. One holding several apps becomes
-    /// a multi-app item (same key rules as on the current Space). Every other window counts
-    /// toward a single-app item, which exists only when the app has no window on this Space.
+    /// a multi-app item of its desktop (merged by app set like rule 4). Every other window counts
+    /// toward a single-app item of its desktop. On the current Space only an app whose windows
+    /// here are all minimized, and whose key is not in `excluding`, gets such an item.
     public static func otherSpaceItems(
         snapshot: SystemSnapshot,
         excluding: Set<ItemKey>,
@@ -303,11 +335,12 @@ public enum StripComposer {
         let currentSpaceID = snapshot.currentSpaceID
         let byID = snapshot.windowsByID
         func precedes(_ a: WindowInfo, _ b: WindowInfo) -> Bool { (a.order, a.id) < (b.order, b.id) }
+        struct Slot: Hashable { var key: ItemKey; var space: SpaceID }
         var result: [AppGroupItem] = []
 
-        // Mixed stages elsewhere, merged by app set.
+        // Mixed stages elsewhere, merged by app set per desktop.
         var grouped = Set<WindowID>()
-        var mixed: [ItemKey: [[WindowInfo]]] = [:]
+        var mixed: [Slot: [[WindowInfo]]] = [:]
         for stage in elsewhereStages {
             let windows = stage.compactMap { byID[$0] }.filter {
                 $0.spaceID != currentSpaceID && !$0.isMinimized && !$0.appID.isEmpty
@@ -318,9 +351,10 @@ public enum StripComposer {
                   Set(windows.map(\.appID)).count > 1
             else { continue }
             grouped.formUnion(windows.map(\.id))
-            mixed[ItemKey(appIDs: windows.map(\.appID)), default: []].append(windows.sorted(by: precedes))
+            let key = ItemKey(appIDs: windows.map(\.appID))
+            mixed[Slot(key: key, space: space), default: []].append(windows.sorted(by: precedes))
         }
-        for (key, stages) in mixed where !excluding.contains(key) {
+        for (slot, stages) in mixed {
             let ordered = stages.sorted { precedes($0[0], $1[0]) }
             var appIDs: [AppID] = []
             for window in ordered.flatMap({ $0 }) where !appIDs.contains(window.appID) {
@@ -328,46 +362,65 @@ public enum StripComposer {
             }
             result.append(
                 AppGroupItem(
-                    key: key,
+                    key: slot.key,
                     appIDs: appIDs,
                     stages: [],
                     isActive: false,
                     hasMultiWindowLook: ordered.count > 1,
-                    elsewhereWindowIDs: ordered.flatMap { $0 }.map(\.id)
+                    elsewhereWindowIDs: ordered.flatMap { $0 }.map(\.id),
+                    spaceID: slot.space
                 )
             )
         }
 
-        // Single-app items from the windows that are not part of a mixed stage.
-        let appIDs = Set(snapshot.windows.map(\.appID))
-        for appID in appIDs where !appID.isEmpty {
-            let all = snapshot.windows(of: appID)
-            // A minimized current-Space window yields no current-Space item, so it does not count.
-            guard !all.contains(where: { $0.spaceID == currentSpaceID && !$0.isMinimized }) else { continue }
-            let windows = ClickResolver.chooserWindows(for: appID, snapshot: snapshot)
-                .filter { !grouped.contains($0.id) }
-            guard !windows.isEmpty else { continue }
-            let key = ItemKey(appID)
-            guard !excluding.contains(key) else { continue }
+        // Single-app items per desktop from the windows that are not part of a mixed stage.
+        let visibleHere = Set(
+            snapshot.windows.filter { $0.spaceID == currentSpaceID && !$0.isMinimized }.map(\.appID))
+        var bySlot: [Slot: [WindowInfo]] = [:]
+        var seen = Set<WindowID>()
+        for window in snapshot.windows
+        where !window.appID.isEmpty && !grouped.contains(window.id) && seen.insert(window.id).inserted {
+            let key = ItemKey(window.appID)
+            if window.spaceID == currentSpaceID {
+                // A minimized current-Space window yields no current-Space item, so it counts here.
+                guard !visibleHere.contains(window.appID), !excluding.contains(key) else { continue }
+            }
+            bySlot[Slot(key: key, space: window.spaceID), default: []].append(window)
+        }
+        for (slot, windows) in bySlot {
+            let ordered = windows.sorted {
+                if $0.isMinimized != $1.isMinimized { return !$0.isMinimized }
+                return precedes($0, $1)
+            }
             result.append(
                 AppGroupItem(
-                    key: key,
-                    appIDs: [appID],
+                    key: slot.key,
+                    appIDs: slot.key.appIDs,
                     stages: [],
                     isActive: false,
-                    // One window elsewhere is activated directly; several need the chooser.
-                    hasMultiWindowLook: windows.count > 1,
-                    elsewhereWindowIDs: windows.map(\.id)
+                    // One window is activated directly; several need the chooser.
+                    hasMultiWindowLook: ordered.count > 1,
+                    elsewhereWindowIDs: ordered.map(\.id),
+                    spaceID: slot.space
                 )
             )
         }
-        return result.sorted { $0.key < $1.key }
+        return result.sorted { ($0.key, $0.spaceID ?? 0) < ($1.key, $1.spaceID ?? 0) }
     }
 
     /// Rule 8 ordering.
     public static func recencySorted(
         _ items: [AppGroupItem],
         recencyStamps: [ItemKey: UInt64],
+        appFrontOrder: [AppID]
+    ) -> [AppGroupItem] {
+        recencySorted(items, stamp: { recencyStamps[$0.key] }, appFrontOrder: appFrontOrder)
+    }
+
+    /// Rule 8 ordering with the stamp of each item from `stamp` (rule 8 per desktop).
+    public static func recencySorted(
+        _ items: [AppGroupItem],
+        stamp: (AppGroupItem) -> UInt64?,
         appFrontOrder: [AppID]
     ) -> [AppGroupItem] {
         var frontRank: [AppID: Int] = [:]
@@ -378,8 +431,8 @@ public enum StripComposer {
             item.appIDs.map { frontRank[$0] ?? Int.max }.min() ?? Int.max
         }
         return items.sorted { lhs, rhs in
-            let lhsStamp = recencyStamps[lhs.key]
-            let rhsStamp = recencyStamps[rhs.key]
+            let lhsStamp = stamp(lhs)
+            let rhsStamp = stamp(rhs)
             switch (lhsStamp, rhsStamp) {
             case let (l?, r?):
                 if l != r { return l > r }
@@ -392,7 +445,8 @@ public enum StripComposer {
                 let rRank = bestRank(rhs)
                 if lRank != rRank { return lRank < rRank }
             }
-            return lhs.key < rhs.key
+            if lhs.key != rhs.key { return lhs.key < rhs.key }
+            return (lhs.spaceID ?? 0) < (rhs.spaceID ?? 0)
         }
     }
 }

@@ -5,6 +5,12 @@ struct SmallCell: LayoutValueKey {
     static let defaultValue = false
 }
 
+/// Marks a row that begins a new run of small items (a desktop group's recency tail): it never
+/// shares a line with the row before it.
+struct SmallRunStart: LayoutValueKey {
+    static let defaultValue = false
+}
+
 /// The strip column: like a `VStack` with centred children, except that consecutive children
 /// marked `SmallCell` are packed two per line, side by side around the centre (an odd last one
 /// takes the left place). Every child keeps its own identity, so an item that turns small or
@@ -22,7 +28,8 @@ struct StripColumnLayout: Layout {
         var index = 0
         while index < subviews.count {
             if subviews[index][SmallCell.self] {
-                let next = index + 1 < subviews.count && subviews[index + 1][SmallCell.self] ? index + 1 : nil
+                let next = index + 1 < subviews.count && subviews[index + 1][SmallCell.self]
+                    && !subviews[index + 1][SmallRunStart.self] ? index + 1 : nil
                 result.append(.pair(index, next))
                 index += next == nil ? 1 : 2
             } else {

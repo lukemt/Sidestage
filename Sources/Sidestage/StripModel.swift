@@ -64,6 +64,7 @@ final class StripModel: StripActionHandler {
         var pinned: Bool
         var live = false
         var small = false
+        var startsGroup = false
     }
 
     init(
@@ -348,15 +349,22 @@ final class StripModel: StripActionHandler {
 
     private func stripSignature() -> [StripSig] {
         var result: [StripSig] = []
-        for (items, pinned, live) in [(strip.live, false, true), (strip.pinned, true, false), (strip.recent, false, false)] {
-            for item in items {
+        let starts = Set(strip.pinnedGroupStarts)
+        for (items, live) in [(strip.live, true), (strip.pinned, false)] {
+            for (index, item) in items.enumerated() {
+                let pinned = !live && !strip.unpinned.contains(item.id)
+                let startsGroup = !live && starts.contains(index)
                 if let g = item.appGroup {
                     result.append(
                         StripSig(
-                            key: g.key, isActive: g.isActive, multi: g.hasMultiWindowLook, pinned: pinned,
-                            live: live, small: strip.smallPinned.contains(item.id)))
+                            key: ItemKey(item.id), isActive: g.isActive, multi: g.hasMultiWindowLook,
+                            pinned: pinned, live: live, small: strip.smallItems.contains(item.id),
+                            startsGroup: startsGroup))
                 } else {
-                    result.append(StripSig(key: ItemKey(item.id), isActive: false, multi: false, pinned: false, live: live))
+                    result.append(
+                        StripSig(
+                            key: ItemKey(item.id), isActive: false, multi: false, pinned: false, live: live,
+                            startsGroup: startsGroup))
                 }
             }
         }
@@ -378,26 +386,52 @@ final class StripModel: StripActionHandler {
             + "axStages=[\(stages)] active=[\(active)] front=[\(snap.appFrontOrder.prefix(5).joined(separator: ","))]"
     }
 
+    /// One line per strip change. Groups are `space:[pinned | tail]`; `!` marks the active
+    /// item, `~` a small one.
     private func logStrip() {
-        let pinned = strip.pinned.compactMap(\.appGroup)
-        let recent = strip.recent.compactMap(\.appGroup)
-        let liveGroups = strip.live.compactMap(\.appGroup)
-        let ownFullScreen = snapshot?.currentSpaceIsFullScreen == true
-            ? (strip.live + strip.pinned).compactMap(\.fullScreen)
-                .first { $0.spaceID == snapshot?.currentSpaceID }
-                .map { "fullscreen:\($0.appID)" }
-            : nil
-        let active = (liveGroups + pinned + recent).first(where: \.isActive)?.key.rawValue
-            ?? ownFullScreen ?? "none"
-        let multi = (liveGroups + pinned + recent).filter(\.hasMultiWindowLook).map(\.key.rawValue)
-        log.write(
-            "STRIP live=[\(strip.live.map(\.id).joined(separator: ","))] "
-                + "pinned=[\(pinned.map(\.key.rawValue).joined(separator: ","))] "
-                + "recent=[\(recent.map(\.key.rawValue).joined(separator: ","))] "
-                + "active=\(active) multi=[\(multi.joined(separator: ","))] "
-                + "small=[\(pinned.filter { strip.smallPinned.contains("app:" + $0.key.rawValue) }.map(\.key.rawValue).joined(separator: ","))] "
-                + "loose=[\(strip.loose.map(\.appID).joined(separator: ","))] "
-                + "fullscreen=[\(strip.pinned.compactMap(\.fullScreen).map { "\($0.appID):\($0.windowID)" }.joined(separator: ","))]")
+        func label(_ item: StripItem) -> String {
+            var text: String
+            switch item {
+            case .appGroup(let g):
+                text = g.key.rawValue + (g.isActive ? "!" : "")
+            case .fullScreen(let w):
+                let own = snapshot?.currentSpaceIsFullScreen == true && w.spaceID == snapshot?.currentSpaceID
+                text = "fullscreen:\(w.appID):\(w.windowID)" + (own ? "!" : "")
+            case .status(let s):
+                text = "status:" + s.appID
+            }
+            if strip.smallItems.contains(item.id) { text += "~" }
+            return text
+        }
+        func space(_ item: StripItem) -> String {
+            item.appGroup?.spaceID.map(String.init) ?? item.fullScreen.map { String($0.spaceID) } ?? "?"
+        }
+        let starts = Set(strip.pinnedGroupStarts)
+        var groups: [String] = []
+        var pinnedPart: [String] = []
+        var tail: [String] = []
+        var groupSpace = ""
+        func flush() {
+            guard !pinnedPart.isEmpty || !tail.isEmpty else { return }
+            let body = tail.isEmpty ? pinnedPart.joined(separator: ",")
+                : pinnedPart.joined(separator: ",") + " | " + tail.joined(separator: ",")
+            groups.append("\(groupSpace):[\(body)]")
+            pinnedPart = []
+            tail = []
+        }
+        for (index, item) in strip.pinned.enumerated() {
+            if starts.contains(index) { flush() }
+            if pinnedPart.isEmpty && tail.isEmpty { groupSpace = space(item) }
+            if strip.unpinned.contains(item.id) { tail.append(label(item)) } else { pinnedPart.append(label(item)) }
+        }
+        flush()
+        let all = (strip.live + strip.pinned).compactMap(\.appGroup)
+        let multi = all.filter(\.hasMultiWindowLook).map(\.key.rawValue)
+        let line = "STRIP live=[\(strip.live.map(label).joined(separator: ","))] "
+            + "groups=[\(groups.joined(separator: " "))] "
+            + "multi=[\(multi.joined(separator: ","))] "
+            + "loose=[\(strip.loose.map(\.appID).joined(separator: ","))]"
+        log.write(line)
     }
 
     // MARK: Publishing
@@ -465,8 +499,12 @@ final class StripModel: StripActionHandler {
 
         let groupStarts = Set(strip.pinnedGroupStarts)
         func model(_ id: String, _ g: AppGroupItem, pinned: Bool, live: Bool = false, index: Int, count: Int) -> StripItemViewModel {
-            // Pinned items move within their own Space group.
+            // Pinned items move among the pinned items of their own desktop group.
             let group = pinned ? strip.pinnedGroupRange(containing: index) : 0..<count
+            func pinnedAt(_ i: Int) -> Bool {
+                group.contains(i) && strip.pinned[i].appGroup != nil
+                    && !strip.unpinned.contains(strip.pinned[i].id)
+            }
             return StripItemViewModel(
                 id: id, key: g.key,
                 icons: g.appIDs.map { icons.icon(for: $0, size: size) },
@@ -474,15 +512,18 @@ final class StripModel: StripActionHandler {
                 isActive: g.isActive, hasMultiWindowLook: g.hasMultiWindowLook,
                 // Rule 20: a live item shows its pin state but cannot change it.
                 isPinned: pinned || (live && settings.isPinned(g.key)),
-                canMoveUp: pinned && index > group.lowerBound,
-                canMoveDown: pinned && index < group.upperBound - 1,
+                canMoveUp: pinned && !live && pinnedAt(index - 1),
+                canMoveDown: pinned && !live && pinnedAt(index + 1),
                 elsewhereBadge: elsewhereBadge(for: g),
-                startsGroup: pinned && groupStarts.contains(index),
+                startsGroup: !live && groupStarts.contains(index),
                 pileLayers: g.multiWindowCount == 2 ? 2 : 3,
                 isLive: live,
                 looks: appLooks(g.appIDs),
-                isSmall: pinned && strip.smallPinned.contains(id),
-                showsFullSizeToggle: pinned && settings.settings.shrinkIdlePins,
+                isSmall: !live && strip.smallItems.contains(id),
+                startsTail: !live && !pinned
+                    && (groupStarts.contains(index) || index == 0
+                        || !strip.unpinned.contains(strip.pinned[index - 1].id)),
+                showsFullSizeToggle: !live && settings.settings.shrinkIdlePins,
                 keepsFullSize: settings.keepsFullSize(g.key))
         }
         func fullScreenModel(_ id: String, _ window: FullScreenItem, startsGroup: Bool, live: Bool) -> StripItemViewModel {
@@ -527,7 +568,9 @@ final class StripModel: StripActionHandler {
         let pinned: [StripItemViewModel] = strip.pinned.enumerated().compactMap { index, item in
             switch item {
             case .appGroup(let group):
-                return model(item.id, group, pinned: true, index: index, count: strip.pinned.count)
+                return model(
+                    item.id, group, pinned: !strip.unpinned.contains(item.id), index: index,
+                    count: strip.pinned.count)
             case .fullScreen(let window):
                 return fullScreenModel(item.id, window, startsGroup: groupStarts.contains(index), live: false)
             case .status:
@@ -796,8 +839,9 @@ final class StripModel: StripActionHandler {
 
     func moveUp(itemID: String) {
         guard let key = key(of: itemID) else { return }
-        guard let i = strip.pinned.firstIndex(where: { $0.appGroup?.key == key }),
+        guard let i = strip.pinned.firstIndex(where: { $0.id == itemID }),
               i > strip.pinnedGroupRange(containing: i).lowerBound,
+              !strip.unpinned.contains(strip.pinned[i - 1].id),
               let neighbour = strip.pinned[i - 1].appGroup?.key
         else { return }
         log.write("MOVE \(key) up")
@@ -806,8 +850,9 @@ final class StripModel: StripActionHandler {
 
     func moveDown(itemID: String) {
         guard let key = key(of: itemID) else { return }
-        guard let i = strip.pinned.firstIndex(where: { $0.appGroup?.key == key }),
+        guard let i = strip.pinned.firstIndex(where: { $0.id == itemID }),
               i < strip.pinnedGroupRange(containing: i).upperBound - 1,
+              !strip.unpinned.contains(strip.pinned[i + 1].id),
               let neighbour = strip.pinned[i + 1].appGroup?.key
         else { return }
         log.write("MOVE \(key) down")

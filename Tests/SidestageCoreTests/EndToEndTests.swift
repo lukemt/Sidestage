@@ -41,7 +41,7 @@ private func keys(_ section: [StripItem]) -> [ItemKey] { section.compactMap { $0
             windows: [win(1, chrome, order: 0), win(2, chrome, order: 1), win(3, notes, order: 2)],
             axStages: [[2]], activeStage: [1], appFrontOrder: [chrome, notes])
         let r = p.run(s)
-        let item = r.strip.recent.compactMap(\.appGroup).first { $0.key == ItemKey(chrome) }
+        let item = r.strip.tailItems.compactMap(\.appGroup).first { $0.key == ItemKey(chrome) }
         #expect(item?.stages.count == 2)
         #expect(item?.hasMultiWindowLook == true)
         #expect(item?.isActive == true)
@@ -101,9 +101,9 @@ private func keys(_ section: [StripItem]) -> [ItemKey] { section.compactMap { $0
         let s = SystemSnapshot(currentSpaceID: space, windows: w,
                                axStages: [[2], [3], [4], [5]], activeStage: [1])
         let r = p.run(s)
-        #expect(r.strip.pinned.count == 1)
-        #expect(r.strip.recent.count == 2)
-        #expect(!keys(r.strip.recent).contains(ItemKey(notes)))
+        #expect(r.strip.pinnedItems.count == 1)
+        #expect(r.strip.tailItems.count == 2)
+        #expect(!keys(r.strip.tailItems).contains(ItemKey(notes)))
     }
 
 
@@ -114,10 +114,10 @@ private func keys(_ section: [StripItem]) -> [ItemKey] { section.compactMap { $0
                                  appFrontOrder: [chrome, notes]))
         let r = p.run(SystemSnapshot(currentSpaceID: space, windows: w, axStages: [[1]], activeStage: [2],
                                      appFrontOrder: [chrome, notes]))
-        #expect(keys(r.strip.recent) == [ItemKey(notes), ItemKey(chrome)])
+        #expect(keys(r.strip.tailItems) == [ItemKey(notes), ItemKey(chrome)])
         let r2 = p.run(SystemSnapshot(currentSpaceID: space, windows: w, axStages: [[2]], activeStage: [1],
                                       appFrontOrder: [notes, chrome]))
-        #expect(keys(r2.strip.recent) == [ItemKey(chrome), ItemKey(notes)])
+        #expect(keys(r2.strip.tailItems) == [ItemKey(chrome), ItemKey(notes)])
     }
 
     @Test func switchingBetweenStagesOfSameItemIssuesNoStamp() {
@@ -127,7 +127,7 @@ private func keys(_ section: [StripItem]) -> [ItemKey] { section.compactMap { $0
         let counter = p.recency.counter
         let r = p.run(SystemSnapshot(currentSpaceID: space, windows: w, axStages: [[1], [3]], activeStage: [2]))
         #expect(p.recency.counter == counter)
-        #expect(keys(r.strip.recent).first == ItemKey(chrome))
+        #expect(keys(r.strip.tailItems).first == ItemKey(chrome))
     }
 
     @Test func stampsOfDeadAppsArePrunedAndRelaunchIsUnstamped() {
@@ -141,7 +141,7 @@ private func keys(_ section: [StripItem]) -> [ItemKey] { section.compactMap { $0
         // Notes relaunches in the background, but is frontmost in appFrontOrder: unstamped, so after stamped Chrome.
         let r = p.run(SystemSnapshot(currentSpaceID: space, windows: w, axStages: [[2]], activeStage: [1],
                                      appFrontOrder: [notes, chrome]))
-        #expect(keys(r.strip.recent) == [ItemKey(chrome), ItemKey(notes)])
+        #expect(keys(r.strip.tailItems) == [ItemKey(chrome), ItemKey(notes)])
     }
 
     // Rule 18.
@@ -160,15 +160,15 @@ private func keys(_ section: [StripItem]) -> [ItemKey] { section.compactMap { $0
             ],
             activeStage: [1], spaceOrder: [1, 5, 6, 2, 7])
         let r = p.run(s)
-        #expect(r.strip.pinned.map(\.id) == [
-            "app:" + chrome, "fullscreen:3", "fullscreen:4", "app:" + notes, "fullscreen:5",
+        #expect(r.strip.pinnedItems.map(\.id) == [
+            "app:\(chrome)@1", "fullscreen:3", "fullscreen:4", "app:\(notes)@2", "fullscreen:5",
         ])
         // Neighbouring full-screen windows share a group.
         #expect(r.strip.pinnedGroupStarts == [1, 3, 4])
-        #expect(r.strip.recent.isEmpty)
+        #expect(r.strip.tailItems.isEmpty)
 
         // Chrome's full-screen window is no window of the Chrome item: no pile, a plain click.
-        let item = r.strip.pinned[0].appGroup!
+        let item = r.strip.pinnedItems[0].appGroup!
         #expect(!item.hasMultiWindowLook)
         let seen = p.engine.update(snapshot: s, settings: p.settings).itemSnapshot
         #expect(seen.windows.map(\.id) == [1, 2])
@@ -183,21 +183,22 @@ private func keys(_ section: [StripItem]) -> [ItemKey] { section.compactMap { $0
             windows: [win(1, chrome, order: 0), win(3, xcode, order: 0, space: 5, kind: .fullscreen)],
             activeStage: [1], spaceOrder: [1, 5])
         let r = p.run(s)
-        #expect(r.strip.pinned.map(\.id) == ["fullscreen:3"])
-        #expect(r.strip.pinnedGroupStarts.isEmpty)
-        #expect(keys(r.strip.recent) == [ItemKey(chrome)])
+        // Desktop 1's group (Chrome in its recency tail), then the full-screen window.
+        #expect(r.strip.pinned.map(\.id) == ["app:" + chrome, "fullscreen:3"])
+        #expect(r.strip.pinnedGroupStarts == [1])
+        #expect(keys(r.strip.tailItems) == [ItemKey(chrome)])
         // An app that is full screen only has no dimmed item besides.
         p.settings.showOtherSpaces = true
-        #expect(keys(p.run(s).strip.recent) == [ItemKey(chrome)])
+        #expect(keys(p.run(s).strip.tailItems) == [ItemKey(chrome)])
 
         // On the full-screen Space itself (rule 13): its own item, the desktop's apps dimmed.
         var there = s
         there.currentSpaceID = 5
         there.currentSpaceIsFullScreen = true
         let fs = p.run(there).strip
-        #expect(fs.pinned.map(\.id) == ["fullscreen:3"])
-        #expect(keys(fs.recent) == [ItemKey(chrome)])
-        #expect(fs.recent[0].appGroup?.elsewhereWindowIDs == [1])
+        #expect(fs.pinnedItems.map(\.id) == ["fullscreen:3"])
+        #expect(keys(fs.tailItems) == [ItemKey(chrome)])
+        #expect(fs.tailItems[0].appGroup?.elsewhereWindowIDs == [1])
         // Nothing is stamped while there.
         #expect(p.recency.stamps[ItemKey(xcode)] == nil)
     }
@@ -213,14 +214,16 @@ private func keys(_ section: [StripItem]) -> [ItemKey] { section.compactMap { $0
             ],
             activeStage: [1], spaceOrder: [1, 5, 7])
         let r = p.run(s)
-        #expect(r.strip.pinned.isEmpty)
-        #expect(Set(keys(r.strip.recent)) == [ItemKey(chrome), ItemKey(xcode)])
-        let item = r.strip.recent.compactMap(\.appGroup).first { $0.key == ItemKey(chrome) }!
-        #expect(item.hasMultiWindowLook)
-        guard case .windowList = ClickResolver.resolve(item, snapshot: s, mode: .automatic) else {
-            Issue.record("expected the window list")
-            return
-        }
+        #expect(r.strip.pinnedItems.isEmpty)
+        // A full-screen window is a window of its Space like any other: Chrome here, Xcode on
+        // Space 5 and Chrome again on Space 7, each in its desktop's group (rule 9).
+        #expect(r.strip.tailItems.map(\.id) == [
+            "app:\(chrome)@1", "app:\(xcode)@5", "app:\(chrome)@7",
+        ])
+        let here = r.strip.tailItems[0].appGroup!
+        #expect(!here.hasMultiWindowLook)
+        let there = r.strip.tailItems[2].appGroup!
+        #expect(ClickResolver.resolve(there, snapshot: s, mode: .automatic) == .activateWindow(5))
     }
 
     // Rules 19-22.
@@ -242,7 +245,7 @@ private func keys(_ section: [StripItem]) -> [ItemKey] { section.compactMap { $0
         book.set(call(), for: outlook, source: .mic)
         let during = p.run(s, statuses: book.resolved())
         #expect(keys(during.strip.live) == [ItemKey(appIDs: [outlook, xcode])])
-        #expect(!keys(during.strip.recent).contains(ItemKey(appIDs: [outlook, xcode])))
+        #expect(!keys(during.strip.tailItems).contains(ItemKey(appIDs: [outlook, xcode])))
         #expect(during.items == before.items)
         #expect(p.recency == recency)
 
@@ -253,7 +256,7 @@ private func keys(_ section: [StripItem]) -> [ItemKey] { section.compactMap { $0
         #expect(p.recency == recency)
         #expect(p.engine.tracker.rememberedStages(for: s)?.active == stages?.active)
         #expect(p.engine.tracker.rememberedStages(for: s)?.parked == stages?.parked)
-        #expect(keys(after.strip.recent) == [ItemKey(chrome), ItemKey(appIDs: [outlook, xcode]), ItemKey(notes)])
+        #expect(keys(after.strip.tailItems) == [ItemKey(chrome), ItemKey(appIDs: [outlook, xcode]), ItemKey(notes)])
     }
 
     @Test func callOnAnotherDesktopIsLiveWithOtherSpacesOff() {
@@ -266,16 +269,17 @@ private func keys(_ section: [StripItem]) -> [ItemKey] { section.compactMap { $0
             windows: [win(1, chrome, order: 0), win(2, notes, order: 1), win(3, discord, order: 0, space: 2)],
             axStages: [[2]], activeStage: [1])
         let r = p.run(s, statuses: [discord: call(), "com.tlphn.Telephone": call(start: 5)])
-        #expect(r.strip.live.map(\.id) == ["app:" + discord, "status:com.tlphn.Telephone"])
+        // The live item stands for Discord's windows on desktop 2 (rule 9).
+        #expect(r.strip.live.map(\.id) == ["app:\(discord)@2", "status:com.tlphn.Telephone"])
         let item = r.strip.live[0].appGroup!
         #expect(item.stages.isEmpty)
         #expect(ClickResolver.resolve(item, snapshot: s, mode: .automatic) == .activateWindow(3))
-        #expect(keys(r.strip.recent) == [ItemKey(chrome)])
+        #expect(keys(r.strip.tailItems) == [ItemKey(chrome)])
 
         // On a full-screen Space the call stays live (rule 13).
         var there = s
         there.currentSpaceID = 9
         there.currentSpaceIsFullScreen = true
-        #expect(p.run(there, statuses: [discord: call()]).strip.live.map(\.id) == ["app:" + discord])
+        #expect(p.run(there, statuses: [discord: call()]).strip.live.map(\.id) == ["app:\(discord)@2"])
     }
 }

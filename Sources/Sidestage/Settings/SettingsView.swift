@@ -15,7 +15,7 @@ struct SettingsView: View {
         Form {
             Section {
                 Stepper(
-                    "Recent items: \(store.settings.maxRecent)",
+                    "Recent items per desktop: \(store.settings.maxRecent)",
                     value: $store.settings.maxRecent,
                     in: 0...20
                 )
@@ -127,7 +127,7 @@ struct SettingsView: View {
             }
 
             Section("Pinned items") {
-                Toggle("Shrink pins not used lately", isOn: $store.settings.shrinkIdlePins)
+                Toggle("Shrink items not used lately", isOn: $store.settings.shrinkIdlePins)
                 Stepper(
                     "Shrink when not among the \(store.settings.effectiveIdleRank) most recent",
                     value: $store.settings.idleRank,

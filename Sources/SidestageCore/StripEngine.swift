@@ -3,6 +3,8 @@
 public struct StripEngine: Sendable, Hashable {
     public var tracker: StageTracker
     public var recency: RecencyTracker
+    /// Rule 8 per desktop: orders each desktop's recency tail (rule 10).
+    public var placedRecency = PlacedRecency()
 
     public init(tracker: StageTracker = StageTracker(), recency: RecencyTracker = RecencyTracker()) {
         self.tracker = tracker
@@ -32,9 +34,12 @@ public struct StripEngine: Sendable, Hashable {
         let own = settings.showFullScreenWindows
         let snapshot = own ? full.withoutFullScreenWindows() : full
         let items = ItemBuilder.build(stages: stages, snapshot: snapshot)
-        recency.retain(apps: Set(full.windows.map(\.appID)))
+        let liveApps = Set(full.windows.map(\.appID))
+        recency.retain(apps: liveApps)
+        placedRecency.retain(apps: liveApps)
         let activeKey = snapshot.currentSpaceIsFullScreen ? nil : items.first(where: \.isActive)?.key
         recency.observe(activeKey: activeKey)
+        placedRecency.observe(active: activeKey.map { PlacedKey(key: $0, space: full.currentSpaceID) })
         let strip = StripComposer.compose(
             items: items, snapshot: snapshot,
             recencyStamps: recency.stamps,
@@ -42,7 +47,8 @@ public struct StripEngine: Sendable, Hashable {
             settings: settings,
             elsewhereStages: tracker.rememberedStagesElsewhere(in: snapshot),
             fullScreenWindows: own ? full.fullScreenWindows : [],
-            statuses: statuses)
+            statuses: statuses,
+            placedStamps: placedRecency.stamps)
         return Output(items: items, strip: strip, itemSnapshot: snapshot)
     }
 }

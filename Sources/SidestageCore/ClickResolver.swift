@@ -8,9 +8,12 @@ public enum ClickResolver {
             return .activateWindow(id)
         }
 
-        // Rule 16: multi-app items use the first app's windows.
+        // Rule 16: multi-app items use the first app's windows. An item of one desktop
+        // (rule 9) stands for its windows there only.
         guard let app = item.appIDs.first else { return .none }
-        let windows = chooserWindows(for: app, snapshot: snapshot)
+        let windows = chooserWindows(for: app, snapshot: snapshot).filter {
+            item.spaceID == nil || $0.spaceID == item.spaceID
+        }
         if windows.isEmpty { return .none }
 
         switch mode {
@@ -65,8 +68,7 @@ public enum ClickResolver {
                 }
             }
         }
-        // Rule 12 items (all windows on other Spaces) have no stages: use the app's front window.
-        // Rule 12 items (all windows on other Spaces) have no stages.
+        // Rule 12 items (all windows on other Spaces) have no stages: their own front window.
         let elsewhere = item.elsewhereWindowIDs.compactMap { byID[$0] }
         if let window = elsewhere.first(where: { !$0.isMinimized }) ?? elsewhere.first {
             return window.id
