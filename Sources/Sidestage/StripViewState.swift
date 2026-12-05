@@ -133,6 +133,8 @@ protocol StripActionHandler: AnyObject {
     func quit()
     /// The strip's hide handle: hide the strip on the current desktop, or show it again.
     func toggleHidden()
+    /// Rule 28a: show announcements for the rest of this screen share, or marks only again.
+    func toggleAnnouncementsWhileShared()
 }
 
 /// Everything the strip views display. Owned and mutated by the app model on the main actor.
@@ -148,6 +150,8 @@ final class StripViewState {
     var background: StripBackground = .glass
     /// Rule 28: something records or shares the screen; the background is tinted.
     var isScreenShared = false
+    /// Rule 28a: announcements are shown during this share; the strip menu's toggle.
+    var announcementsAllowedWhileShared = false
     /// Distance in points between the icon squares of neighbouring items (0 = touching).
     var itemSpacing: Double = SidestageSettings.defaultItemSpacing
     /// Height in points of the gap between sections.

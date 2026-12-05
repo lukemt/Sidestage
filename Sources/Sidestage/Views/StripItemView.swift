@@ -17,6 +17,9 @@ struct StripItemView: View {
     /// Receives the item's frame in `StripLayout.coordinateSpaceName` whenever it changes, and
     /// nil when the item goes away.
     var onFrameChange: ((String, CGRect?) -> Void)? = nil
+    /// Rule 28a: while the screen is shared, whether announcements are shown during this share
+    /// (the context menu then offers the toggle); nil when the screen is not shared.
+    var announcementsWhileShared: Bool? = nil
 
     /// Colour fades together with the opacity; at full opacity the item looks like any other.
     private var otherSpaceSaturation: Double {
@@ -115,6 +118,10 @@ struct StripItemView: View {
                             get: { model.keepsFullSize },
                             set: { _ in handler?.toggleFullSize(itemID: model.id) }))
                 }
+                Divider()
+            }
+            if let allowed = announcementsWhileShared {
+                AnnouncementsWhileSharedToggle(allowed: allowed, handler: handler)
                 Divider()
             }
             Button("Settings…") { handler?.openSettings() }

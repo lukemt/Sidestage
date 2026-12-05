@@ -75,7 +75,9 @@ final class AnnouncementPanelController: AnnouncementPresenting {
     private let openURL: (URL) -> Void
     private let activateApp: (AppID) -> Void
     private let reduceMotion: () -> Bool
-    private let screenShared: () -> Bool
+    /// Rules 24, 28, 28a: announcements only set their mark (the screen is shared and the user
+    /// has not asked to see them during this share).
+    private let markOnly: () -> Bool
     private let log: Log?
     private var cancelTimer: (() -> Void)?
 
@@ -89,7 +91,7 @@ final class AnnouncementPanelController: AnnouncementPresenting {
         openURL: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) },
         activateApp: @escaping (AppID) -> Void = { AppIdentity.runningApplication(for: $0)?.activate() },
         reduceMotion: @escaping () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion },
-        screenShared: (() -> Bool)? = nil,
+        markOnly: (() -> Bool)? = nil,
         log: Log? = nil
     ) {
         self.statusCenter = statusCenter
@@ -101,7 +103,7 @@ final class AnnouncementPanelController: AnnouncementPresenting {
         self.openURL = openURL
         self.activateApp = activateApp
         self.reduceMotion = reduceMotion
-        self.screenShared = screenShared ?? { [weak statusCenter] in statusCenter?.isScreenShared ?? false }
+        self.markOnly = markOnly ?? { [weak statusCenter] in statusCenter?.announcementsMarkOnly ?? false }
         self.log = log
         display.onClick = { [weak self] in self?.click() }
     }
@@ -179,8 +181,9 @@ final class AnnouncementPanelController: AnnouncementPresenting {
                     state: "attention", prominence: .keep, open: announcement.open?.absoluteString,
                     startedAt: now()),
                 for: announcement.appID, source: .announce)
-            // Rule 28: while the screen is shared the mark is all there is; nobody reads the text.
-            if screenShared() {
+            // Rule 28: while the screen is shared the mark is all there is; nobody reads the text
+            // (unless the user allowed announcements for this share, rule 28a).
+            if markOnly() {
                 log?.write("ANNOUNCE mark-only app=\(announcement.appID) reason=screen-shared waiting=\(waiting.count)")
                 continue
             }
@@ -218,10 +221,11 @@ final class AnnouncementPanelController: AnnouncementPresenting {
         }
     }
 
-    /// Rule 28: the screen is shared from now on. The panel on screen goes at once (its mark
-    /// stays); the waiting ones then only set their marks.
+    /// Rule 28: the screen is shared from now on (or announcements were turned back to marks
+    /// only during a share, rule 28a). The panel on screen goes at once (its mark stays); the
+    /// waiting ones then only set their marks. Otherwise nothing changes.
     func screenShareChanged() {
-        guard screenShared(), case .showing(let announcement, _) = phase else { return }
+        guard markOnly(), case .showing(let announcement, _) = phase else { return }
         cancelTimer?()
         cancelTimer = nil
         phase = .leaving(announcement)

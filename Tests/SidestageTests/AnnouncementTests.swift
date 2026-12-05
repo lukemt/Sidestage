@@ -46,8 +46,13 @@ struct AnnouncementTests {
         var reduceMotion = false
         var screenShared = false
         var controller: AnnouncementPanelController!
+        /// With `useCenter`: the screen source the status center follows (rules 28, 28a).
+        let screen = FakeScreen()
+        private var settings: SettingsStore?
 
-        init() {
+        /// `useCenter`: whether announcements are marks only is the status center's answer, as in
+        /// the app, and its share changes reach the controller; else `screenShared` decides.
+        init(useCenter: Bool = false) {
             center = clock.makeCenter()
             controller = AnnouncementPanelController(
                 statusCenter: center, display: display,
@@ -58,7 +63,16 @@ struct AnnouncementTests {
                 openURL: { [unowned self] in self.opened.append($0) },
                 activateApp: { [unowned self] in self.activated.append($0) },
                 reduceMotion: { [unowned self] in self.reduceMotion },
-                screenShared: { [unowned self] in self.screenShared })
+                markOnly: useCenter ? nil : { [unowned self] in self.screenShared })
+            if useCenter {
+                let dir = temporaryDirectory()
+                let settings = SettingsStore(
+                    fileURL: dir.appendingPathComponent("settings.json"),
+                    log: Log(fileURL: dir.appendingPathComponent("log.txt")))
+                self.settings = settings
+                center.attach(screen: screen, settings: settings)
+                center.onScreenShareChange = { [unowned self] _ in self.controller.screenShareChanged() }
+            }
         }
 
         func announce(_ app: AppID, _ text: String, seconds: TimeInterval = 5, open: String? = nil) {
@@ -210,6 +224,24 @@ struct AnnouncementTests {
         // The timer of the faded panel is gone.
         rig.clock.advance(10)
         #expect(rig.display.shown == ["first"])
+    }
+
+    /// Rule 28a: allowed for this share, announcements show although the screen is shared;
+    /// back to marks only, the panel on screen goes.
+    @Test func allowedDuringTheShareTheyShowAndTurningItOffFadesThePanel() {
+        let rig = Rig(useCenter: true)
+        rig.screen.emit(true)
+        rig.announce("A", "quiet")
+        #expect(rig.display.shown.isEmpty)
+        rig.center.setAnnouncementsAllowedWhileShared(true)
+        rig.announce("B", "loud")
+        #expect(rig.display.shown == ["loud"])
+        rig.center.setAnnouncementsAllowedWhileShared(false)
+        #expect(rig.display.calls.last == .fade(duration: AnnouncementPanelController.clickFadeDuration))
+        rig.clock.advance(AnnouncementPanelController.clickFadeDuration + 0.01)
+        rig.announce("C", "quiet again")
+        #expect(rig.display.shown == ["loud"])
+        #expect(rig.center.status(of: "C", source: .announce) != nil)
     }
 
     @Test func queueIsCapped() {

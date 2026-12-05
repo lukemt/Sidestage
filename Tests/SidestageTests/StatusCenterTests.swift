@@ -235,6 +235,39 @@ struct StatusCenterTests {
         #expect(changes == [true, false])
     }
 
+    /// Rule 28a: announcements can be allowed for one share only.
+    @Test func announcementsAllowedForOneShareOnly() {
+        let (clock, center, screen, _) = screenRig()
+        var changes: [Bool] = []
+        center.onScreenShareChange = { changes.append($0) }
+        // Not shared: nothing to allow.
+        center.setAnnouncementsAllowedWhileShared(true)
+        #expect(!center.announcementsAllowedWhileShared)
+        #expect(!center.announcementsMarkOnly)
+        #expect(changes.isEmpty)
+
+        screen.emit(true)
+        #expect(center.announcementsMarkOnly)
+        center.setAnnouncementsAllowedWhileShared(true)
+        #expect(center.announcementsAllowedWhileShared)
+        #expect(!center.announcementsMarkOnly)
+        #expect(changes == [true, true])
+        // A restart within the hold is the same share.
+        screen.emit(false)
+        clock.advance(1)
+        screen.emit(true)
+        #expect(center.announcementsAllowedWhileShared)
+
+        // The share ends: the next one starts with marks only again.
+        screen.emit(false)
+        clock.advance(2.1)
+        #expect(!center.isScreenShared)
+        #expect(!center.announcementsAllowedWhileShared)
+        #expect(changes == [true, true, false])
+        screen.emit(true)
+        #expect(center.announcementsMarkOnly)
+    }
+
     @Test func detectScreenSharingOffEndsSharingAtOnce() {
         let (clock, center, screen, settings) = screenRig()
         screen.emit(true)

@@ -39,7 +39,13 @@ final class StatusCenter {
     /// Whether the screen counts as shared: something records or shares it, or stopped less
     /// than `micReleaseHold` seconds ago, and `detectScreenSharing` is on.
     private(set) var isScreenShared = false
-    /// Called after `isScreenShared` changed.
+    /// Rule 28a: the user asked to see announcements during this share. Only true while
+    /// `isScreenShared`; reset when the share ends, so the next share starts quiet again.
+    private(set) var announcementsAllowedWhileShared = false
+    /// Rule 24/28: announcements only set their mark (shared, and not allowed for this share).
+    var announcementsMarkOnly: Bool { isScreenShared && !announcementsAllowedWhileShared }
+    /// Called after `isScreenShared` or `announcementsAllowedWhileShared` changed, with
+    /// `isScreenShared`.
     var onScreenShareChange: ((Bool) -> Void)?
     private var screen: ScreenShareSource?
     private var screenSettings: SettingsStore?
@@ -283,7 +289,17 @@ final class StatusCenter {
     private func setScreenShared(_ shared: Bool) {
         guard shared != isScreenShared else { return }
         isScreenShared = shared
+        if !shared { announcementsAllowedWhileShared = false }
         log?.write("SCREEN shared=\(shared)")
         onScreenShareChange?(shared)
+    }
+
+    /// Rule 28a: show announcements (or only their marks again) for the rest of this share.
+    /// Ignored while the screen is not shared.
+    func setAnnouncementsAllowedWhileShared(_ allowed: Bool) {
+        guard isScreenShared, allowed != announcementsAllowedWhileShared else { return }
+        announcementsAllowedWhileShared = allowed
+        log?.write("SCREEN announcements=\(allowed ? "shown" : "mark-only")")
+        onScreenShareChange?(isScreenShared)
     }
 }

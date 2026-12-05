@@ -875,6 +875,11 @@ final class StripModel: StripActionHandler {
         reapply()
     }
 
+    /// Rule 28a.
+    func toggleAnnouncementsWhileShared() {
+        statusCenter.setAnnouncementsAllowedWhileShared(!statusCenter.announcementsAllowedWhileShared)
+    }
+
     func openAccessibilitySettings() { AccessibilityPermission.openSystemSettings() }
     func openSettings() { openSettingsHandler?() }
     func quit() {

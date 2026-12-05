@@ -182,7 +182,8 @@ windows never seen on the current Space (only if the cache proves too thin).
     expiry). When the time is up the panel shrinks and flies to the app's item. A click on the
     panel or, later, on the item removes the mark and opens the announcement's `open` address.
     While the screen is shared (rule 28) no panel appears: the mark is set and that is all, and
-    a panel on screen when sharing starts fades at once.
+    a panel on screen when sharing starts fades at once; unless announcements are allowed for
+    this share (rule 28a).
 25. **Calls**, setting `detectCalls` (default on): a regular app that holds the microphone,
     unless it is in `micIgnoredApps`, gets the status `call` with prominence `top` (source `mic`), until 2 s after it
     lets the microphone go. On a full-screen Space the live section is shown too (rule 13).
@@ -225,6 +226,12 @@ windows never seen on the current Space (only if the cache proves too thin).
     strip's background has a purple wash and rim, drawn also for background `none` and on the
     collapsed tab, and announcements only set their mark (rule 24). Sharing ends 2 s after the
     capture stops. macOS does not say which app captures, so no item is marked.
+28a. **Announcements while sharing**: while the screen is shared the strip's context menu (on
+    the background, the collapsed tab and every item) has the toggle "Show Announcements While
+    Sharing". On, announcements show as usual for the rest of this share; turned off again, a
+    panel on screen fades as when sharing starts. It is not a setting: it turns itself off when
+    the share ends (after the 2 s of rule 28, so a share that restarts keeps it), and the next
+    share starts with marks only again.
 
 ### Click
 14. Item without the multi-window look: activate the front window of its stage. If it is already

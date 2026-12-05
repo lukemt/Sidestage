@@ -61,7 +61,8 @@ To update, pull and run `scripts/run.sh` again.
   a call to the top" on, the app moves to the **live section** (very top) instead.
   An app that plays sound glows yellow where it is and stays in the strip while it plays.
   While something records or shares your screen the strip turns purple, and announcements
-  only mark the app's icon instead of showing their text.
+  only mark the app's icon instead of showing their text. To see them anyway, right-click
+  the strip and turn on "Show Announcements While Sharing"; it lasts until the sharing ends.
   Other apps can put themselves here too, see "Status from other apps".
 
 An item is one app icon, or several when a stage holds windows of several apps.

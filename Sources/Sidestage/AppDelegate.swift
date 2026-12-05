@@ -104,9 +104,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             icons: icons, log: log)
         self.announcements = announcements
         apiRouter?.announcementPresenter = announcements
-        // Rule 28: the strip is tinted and announcements stay small while the screen is shared.
-        statusCenter.onScreenShareChange = { [weak model, weak announcements] shared in
+        // Rule 28: the strip is tinted and announcements stay small while the screen is shared,
+        // unless the user allows them for this share (rule 28a).
+        statusCenter.onScreenShareChange = { [weak model, weak announcements, weak statusCenter] shared in
             model?.state.isScreenShared = shared
+            model?.state.announcementsAllowedWhileShared = statusCenter?.announcementsAllowedWhileShared ?? false
             announcements?.screenShareChanged()
         }
         let screenSource = SystemScreenShareSource()

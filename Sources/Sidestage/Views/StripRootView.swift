@@ -106,6 +106,10 @@ struct StripRootView: View {
     }
 
     @ViewBuilder private var stripMenu: some View {
+        if state.isScreenShared {
+            AnnouncementsWhileSharedToggle(allowed: state.announcementsAllowedWhileShared, handler: state.handler)
+            Divider()
+        }
         Button("Settings…") { state.handler?.openSettings() }
         Button("Quit Sidestage") { state.handler?.quit() }
     }
@@ -154,7 +158,8 @@ struct StripRootView: View {
                         iconGap: state.itemSpacing,
                         otherSpaceOpacity: state.otherSpaceOpacity,
                         showsSpaceNumber: state.showsSpaceNumbers,
-                        onFrameChange: { [state] id, frame in state.itemFrames[id] = frame })
+                        onFrameChange: { [state] id, frame in state.itemFrames[id] = frame },
+                        announcementsWhileShared: state.isScreenShared ? state.announcementsAllowedWhileShared : nil)
                         .layoutValue(key: SmallCell.self, value: item.isSmall)
                         .layoutValue(key: SmallRunStart.self, value: item.startsTail)
                         .transition(itemTransition)
@@ -237,5 +242,18 @@ struct HideHandleView: View {
             .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
             .scaleEffect(hovering ? 1.08 : 1, anchor: .leading)
             .animation(.easeOut(duration: 0.15), value: hovering)
+    }
+}
+
+/// Rule 28a: the context-menu toggle that shows announcements for the rest of this screen
+/// share. Offered only while the screen is shared; it turns itself off when the share ends.
+struct AnnouncementsWhileSharedToggle: View {
+    let allowed: Bool
+    let handler: StripActionHandler?
+
+    var body: some View {
+        Toggle(
+            "Show Announcements While Sharing",
+            isOn: Binding(get: { allowed }, set: { _ in handler?.toggleAnnouncementsWhileShared() }))
     }
 }
