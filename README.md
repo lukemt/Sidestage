@@ -1,11 +1,12 @@
 # Sidestage
 
-A vertical strip of app icons on the left screen edge for macOS Stage Manager. It shows the
-stages of the current desktop, most recently used first, with a pinned part on top, and can
-also show the apps on your other desktops.
+A vertical strip of app icons on the left screen edge of macOS. Every app has a fixed place
+in it, like in the Dock, so you find it without looking. What you used last decides only how
+large an icon is: the latest ones are large, the next ones small, the rest are hidden until
+you use them again.
 
-Stage Manager's own strip shows only a few stages and hides the rest. Sidestage shows all of
-them as plain app icons, and one click brings a stage forward.
+It works on its own. With Stage Manager it shows the stages (Stage Manager's own strip shows
+only a few and hides the rest); with several desktops it can show one group per desktop.
 
 ## Before you install
 
@@ -13,7 +14,6 @@ Sidestage reads Stage Manager and the window server through **private macOS APIs
 written for one Mac and tested on **macOS 26.7.1** only. Any macOS update can break it.
 
 - macOS 26 or later, Apple Silicon
-- Stage Manager switched on
 - one display (several displays are not supported)
 - Xcode 26 or a Swift 6.2 toolchain to build it
 
@@ -40,53 +40,72 @@ To update, pull and run `scripts/run.sh` again.
 
 ## What it shows
 
-- **One group per desktop**, in the order of the desktops in Mission Control: first the
-  items you pinned, then that desktop's other items, most recently used there first, up to
-  a limit you set. An app with windows on several desktops shows up in each of their groups.
-- **Apps on other desktops**: a click goes to that desktop. They can be drawn dimmed and
-  with a desktop number (Settings).
-- **Idle items**: items you have not used lately shrink to half-size icons, two
-  per line.
+- **A fixed place for every app.** A new app is added at the bottom; you change the order by
+  dragging. On first launch the order starts with the apps of your Dock.
+- **Large, small, hidden.** The 6 items you used last are large, the next 6 are half-size
+  icons, two per line, and the rest are hidden (both numbers are in Settings). The app you
+  are in, and an app in a call or playing sound, are always large. A hidden app comes back at
+  its place as soon as you use it.
+- **Apps on other desktops** are in the same list. A click goes to their desktop. They can be
+  drawn dimmed and with a desktop number (Settings).
 - **Stack look**: an app with several windows is drawn as a small pile. A click opens
   App Exposé or a window list.
 - **Full-screen windows**: each one is an item of its own, the app icon on a small dark
-  screen, placed between the desktop groups where its Space is in Mission Control. A click
-  goes there.
+  screen, directly after its app; small unless you are on it. A click goes there.
 - **Ghost items**: windows that Stage Manager gives no stage, such as an incoming-call window
   or the settings window of a menu-bar app, appear as glowing outlines above or below the
   strip. A click brings the window forward.
 
-- **Calls**: an app in a call glows red where it is and stays in the strip for as long as the
+- **Calls**: an app in a call glows red where it is and stays large for as long as the
   call lasts. Sidestage notices a call by the app holding the microphone. With "Move apps in
   a call to the top" on, the app moves to the **live section** (very top) instead.
-  An app that plays sound glows yellow where it is and stays in the strip while it plays.
+  An app that plays sound glows yellow where it is and stays large while it plays.
   While something records or shares your screen the strip turns purple, and announcements
   only mark the app's icon instead of showing their text. To see them anyway, right-click
   the strip and turn on "Show Announcements While Sharing"; it lasts until the sharing ends.
   Other apps can put themselves here too, see "Status from other apps".
 
-An item is one app icon, or several when a stage holds windows of several apps.
-Without Stage Manager there are no stages: each app on the desktop is one item and the
-frontmost app is highlighted.
+Without Stage Manager each app is one item and the frontmost app is highlighted. With Stage
+Manager an item is a stage: one app icon, or several when the stage holds windows of several
+apps.
 On a full-screen app the strip floats over it: the app's own item is highlighted, everything
 else is shown as on another desktop.
 
 ## Use
 
-- Click an item to bring its stage forward.
-- Right-click an item to pin or unpin it, or to move a pinned item up or down.
+- Click an item to bring its app (its stage) forward.
+- Drag an item to another place. While you drag, the strip shows every item at its true
+  place; when you let go, the small ones move together again.
+- Right-click an item and choose "Keep in Strip" so that it is never hidden, or "Keep Large"
+  so that it never shrinks.
 - Right-click the strip for Settings and Quit.
 - Click the small grey arrow at the bottom of the strip to hide it on the current desktop;
   click the small tab left at the screen edge to bring it back. Other desktops keep their strip.
 
-Settings cover the number of recent items, other desktops, icon size, gaps, background,
-whether the strip stays above windows (on by default), ghost items, calls and status from other apps, and launch at login. They are stored in
+Settings cover the number of large and small items, grouping by desktop, icon size, gaps,
+background, whether the strip stays above windows (on by default), ghost items, calls and
+status from other apps. They are stored in
 `~/Library/Application Support/Sidestage/settings.json`.
+
+## Using Spaces
+
+If you keep your apps on several desktops, turn on **Group by desktop** in Settings. The strip
+then has one group per desktop, in the order of the desktops in Mission Control, and an app
+with windows on several desktops has an item in each of their groups. Every group is in the
+same fixed order; the numbers of large and small items count for the whole strip.
+
+Two macOS settings make this work well:
+
+- System Settings → Desktop & Dock → Mission Control: turn off **Automatically rearrange
+  Spaces based on most recent use**. Otherwise macOS reorders your desktops, and the groups
+  move with them.
+- To keep an app on one desktop: right-click its Dock icon → Options → Assign To → This
+  Desktop.
 
 ## Status from other apps
 
 An app, or a small helper written for it, can tell Sidestage what state it is in. Sidestage
-then draws that on the app's icon, keeps the item in the strip or moves it to the live
+then draws that on the app's icon, keeps the item large or moves it to the live
 section, and can show a short message in the middle of the screen.
 
 From a script, use the binary itself (`S=~/Applications/Sidestage.app/Contents/MacOS/Sidestage`):
@@ -113,7 +132,7 @@ app must also be listed under allowed origins in Settings.
 | `GET /v1/status` | none |
 
 - `<app id>` is the bundle identifier, for a Chrome web app `com.google.Chrome.app.<id>`.
-- `prominence`: `normal` (default), `keep` (never cut from the strip) or `top` (moves to the
+- `prominence`: `normal` (default), `keep` (the item stays large) or `top` (moves to the
   live section).
 - `ttl`: seconds until the status ends by itself, default 30, at most 3600. Send the status
   again before then to keep it.
