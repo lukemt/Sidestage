@@ -160,4 +160,72 @@ struct SettingsStoreTests {
         #expect(store.pinnedKeys == [a])
         #expect(calls == 1)
     }
+
+    // MARK: Fixed order (rule 11)
+
+    @MainActor
+    private final class FakeDock: DockAppsSource {
+        var ids: [AppID]
+        var reads = 0
+        init(_ ids: [AppID]) { self.ids = ids }
+        func persistentAppIDs() -> [AppID] {
+            reads += 1
+            return ids
+        }
+    }
+
+    @Test func seedsFromTheDockOnce() throws {
+        let dir = makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = settingsURL(in: dir)
+        try Data(#"{"pinnedRanks":[{"key":"pin","rank":1}]}"#.utf8).write(to: url)
+        let dock = FakeDock(["d1", "pin", "d2"])
+
+        let first = SettingsStore(fileURL: url, log: testLog(url), dock: dock)
+        #expect(first.settings.order == [ItemKey("pin"), ItemKey("d1"), ItemKey("d2")])
+        #expect(first.settings.orderSeeded)
+        // Stored at once; the Dock is not asked again.
+        dock.ids = ["other"]
+        let second = SettingsStore(fileURL: url, log: testLog(url), dock: dock)
+        #expect(second.settings.order == [ItemKey("pin"), ItemKey("d1"), ItemKey("d2")])
+        #expect(dock.reads == 1)
+    }
+
+    @Test func withoutADockNothingIsSeeded() {
+        let dir = makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = SettingsStore(fileURL: settingsURL(in: dir))
+        #expect(store.settings.order.isEmpty && !store.settings.orderSeeded)
+    }
+
+    @Test func saveOrderWritesWithoutNotifying() {
+        let dir = makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = settingsURL(in: dir)
+        let store = SettingsStore(fileURL: url, log: testLog(url))
+        var changes = 0
+        store.onChange = { _ in changes += 1 }
+        store.addObserver { _ in changes += 1 }
+
+        store.saveOrder([ItemKey("a"), ItemKey("b")])
+        #expect(changes == 0)
+        #expect(SettingsStore(fileURL: url, log: testLog(url)).settings.order == [ItemKey("a"), ItemKey("b")])
+        // Other changes are announced as before.
+        store.settings.largeCount = 3
+        #expect(changes == 2)
+    }
+
+    @Test func setPinSetsChangesAndRemoves() {
+        let dir = makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = SettingsStore(fileURL: settingsURL(in: dir))
+        let key = ItemKey("a")
+        store.setPin(key, .small)
+        #expect(store.settings.pins == [key: .small])
+        store.setPin(key, .large)
+        #expect(store.settings.pins == [key: .large])
+        store.setPin(key, nil)
+        #expect(store.settings.pins.isEmpty)
+    }
 }

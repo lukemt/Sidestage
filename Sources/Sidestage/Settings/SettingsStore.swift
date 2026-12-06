@@ -20,6 +20,7 @@ final class SettingsStore {
         didSet {
             guard settings != oldValue else { return }
             if !isReadOnly { save() }
+            guard !isSilent else { return }
             onChange?(settings)
             for observer in observers { observer(settings) }
         }
@@ -28,6 +29,8 @@ final class SettingsStore {
     /// The strip model's hook (one closure). Further listeners use `addObserver`.
     @ObservationIgnored var onChange: ((SidestageSettings) -> Void)?
     @ObservationIgnored private var observers: [(SidestageSettings) -> Void] = []
+    /// Set while `saveOrder` stores the order: the change is saved but not announced.
+    @ObservationIgnored private var isSilent = false
 
     /// Adds a listener called after `onChange` on every change. Listeners live as long as the
     /// store; capture weakly.
@@ -35,11 +38,39 @@ final class SettingsStore {
         observers.append(observer)
     }
 
-    init(fileURL: URL = SettingsStore.defaultFileURL, readOnly: Bool = false, log: Log = .shared) {
+    /// `dock`, when given, fills the fixed order with the Dock's apps the first time (rule 11).
+    init(
+        fileURL: URL = SettingsStore.defaultFileURL, readOnly: Bool = false, log: Log = .shared,
+        dock: DockAppsSource? = nil
+    ) {
         self.log = log
         self.fileURL = fileURL
         self.isReadOnly = readOnly
-        self.settings = SettingsStore.load(from: fileURL, warnOnFailure: !readOnly, log: log)
+        var loaded = SettingsStore.load(from: fileURL, warnOnFailure: !readOnly, log: log)
+        var seeded = false
+        if let dock, !loaded.orderSeeded {
+            loaded.order = ItemOrder.seeded(loaded.order, dock: dock.persistentAppIDs())
+            loaded.orderSeeded = true
+            seeded = true
+            log.write("ORDER seeded: \(loaded.order.map(\.rawValue).joined(separator: ","))")
+        }
+        self.settings = loaded
+        if seeded, !readOnly { save() }
+    }
+
+    // MARK: - Order and pins (rule 11)
+
+    /// Stores the fixed order without announcing a settings change: the strip that hands it
+    /// over has already used it, and a change would only make it compose again.
+    func saveOrder(_ order: [ItemKey]) {
+        isSilent = true
+        settings.order = order
+        isSilent = false
+    }
+
+    /// Pins `key` at `level`, or unpins it with nil.
+    func setPin(_ key: ItemKey, _ level: PinLevel?) {
+        settings.pins[key] = level
     }
 
     var pinnedKeys: [ItemKey] {

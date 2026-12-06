@@ -38,7 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         log.write("STAGEMANAGER enabled=\(stageEnabled)")
         log.write("PERMISSION accessibility=\(trusted)")
 
-        let settings = SettingsStore()
+        let settings = SettingsStore(dock: SystemDockAppsSource())
         let icons = IconCache()
         self.settings = settings
         self.icons = icons

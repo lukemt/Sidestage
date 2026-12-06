@@ -93,6 +93,19 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
     public var idleRank: Int
     /// Rule 9a: pinned items that never shrink.
     public var fullSizePins: [ItemKey]
+    /// Rule 9: one group per desktop (on) or one list for all desktops (off).
+    public var groupByDesktop: Bool
+    /// Rule 9a: how many items are drawn large; read through `effectiveLargeCount`.
+    public var largeCount: Int
+    /// Rule 9a: how many more are drawn small; read through `effectiveSmallCount`.
+    public var smallCount: Int
+    /// Rule 11: the fixed order of the item keys, the top one first. Holds every key that
+    /// ever had an item; a key missing here is added at the end when its item first appears.
+    public var order: [ItemKey]
+    /// Rule 11: the Dock's apps have been added to `order` once.
+    public var orderSeeded: Bool
+    /// Rule 11: the pinned item keys and what the pin guarantees.
+    public var pins: [ItemKey: PinLevel]
 
     public static let defaultMaxRecent = 2
     public static let defaultIconSize: Double = 48
@@ -106,6 +119,10 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
     public static let apiPortRange: ClosedRange<Int> = 1024...65535
     public static let defaultIdleRank = 5
     public static let idleRankRange: ClosedRange<Int> = 2...20
+    public static let defaultLargeCount = 6
+    public static let largeCountRange: ClosedRange<Int> = 1...30
+    public static let defaultSmallCount = 6
+    public static let smallCountRange: ClosedRange<Int> = 0...30
 
     public init(
         maxRecent: Int = SidestageSettings.defaultMaxRecent,
@@ -133,8 +150,20 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         pinnedRanks: [PinnedRank] = [],
         shrinkIdlePins: Bool = true,
         idleRank: Int = SidestageSettings.defaultIdleRank,
-        fullSizePins: [ItemKey] = []
+        fullSizePins: [ItemKey] = [],
+        groupByDesktop: Bool = false,
+        largeCount: Int = SidestageSettings.defaultLargeCount,
+        smallCount: Int = SidestageSettings.defaultSmallCount,
+        order: [ItemKey] = [],
+        orderSeeded: Bool = false,
+        pins: [ItemKey: PinLevel] = [:]
     ) {
+        self.groupByDesktop = groupByDesktop
+        self.largeCount = largeCount
+        self.smallCount = smallCount
+        self.order = order
+        self.orderSeeded = orderSeeded
+        self.pins = pins
         self.maxRecent = maxRecent
         self.showOtherSpaces = showOtherSpaces
         self.multiWindowClick = multiWindowClick
@@ -194,6 +223,16 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         min(max(idleRank, SidestageSettings.idleRankRange.lowerBound), SidestageSettings.idleRankRange.upperBound)
     }
 
+    /// `largeCount` clamped to `largeCountRange`.
+    public var effectiveLargeCount: Int {
+        min(max(largeCount, SidestageSettings.largeCountRange.lowerBound), SidestageSettings.largeCountRange.upperBound)
+    }
+
+    /// `smallCount` clamped to `smallCountRange`.
+    public var effectiveSmallCount: Int {
+        min(max(smallCount, SidestageSettings.smallCountRange.lowerBound), SidestageSettings.smallCountRange.upperBound)
+    }
+
     /// `apiPort` when it lies in `apiPortRange`, else the default port.
     public var effectiveAPIPort: Int {
         SidestageSettings.apiPortRange.contains(apiPort) ? apiPort : SidestageSettings.defaultAPIPort
@@ -204,7 +243,8 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
             itemSpacing, sectionSpacing, showSectionDivider, otherSpaceOpacity, showSpaceNumbers,
             showLooseWindows, looseWindowsPosition, showFullScreenWindows, stripAboveWindows,
             detectCalls, detectSound, callsAtTop, detectScreenSharing, micIgnoredApps, apiEnabled, apiPort, apiAllowedOrigins, pinnedRanks,
-            shrinkIdlePins, idleRank, fullSizePins
+            shrinkIdlePins, idleRank, fullSizePins,
+            groupByDesktop, largeCount, smallCount, order, orderSeeded, pins
     }
 
     public init(from decoder: any Decoder) throws {
@@ -257,6 +297,28 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
             (try? c.decodeIfPresent(Bool.self, forKey: .shrinkIdlePins)) ?? d.shrinkIdlePins
         idleRank = (try? c.decodeIfPresent(Int.self, forKey: .idleRank)) ?? d.idleRank
         fullSizePins = (try? c.decodeIfPresent([ItemKey].self, forKey: .fullSizePins)) ?? d.fullSizePins
+
+        largeCount = (try? c.decodeIfPresent(Int.self, forKey: .largeCount)) ?? d.largeCount
+        smallCount = (try? c.decodeIfPresent(Int.self, forKey: .smallCount)) ?? d.smallCount
+        orderSeeded = (try? c.decodeIfPresent(Bool.self, forKey: .orderSeeded)) ?? d.orderSeeded
+        // A file from before the fixed order (rule 11) keeps what it said: the pinned items
+        // stay at the top in their order and are never hidden, the ones kept full size stay
+        // large, and the strip stays grouped by desktop if it showed other Spaces.
+        let oldPins = pinnedRanks.map(\.key)
+        groupByDesktop =
+            (try? c.decodeIfPresent(Bool.self, forKey: .groupByDesktop))
+            ?? (c.contains(.showOtherSpaces) ? showOtherSpaces : d.groupByDesktop)
+        order = ItemOrder.normalized((try? c.decodeIfPresent([ItemKey].self, forKey: .order)) ?? oldPins)
+        if let stored = try? c.decodeIfPresent([String: String].self, forKey: .pins) {
+            // A level this version does not know loses only its own entry.
+            pins = [:]
+            for (key, level) in stored {
+                if let level = PinLevel(rawValue: level) { pins[ItemKey(rawValue: key)] = level }
+            }
+        } else {
+            pins = Dictionary(oldPins.map { ($0, PinLevel.small) }, uniquingKeysWith: { first, _ in first })
+            for key in fullSizePins where pins[key] != nil { pins[key] = .large }
+        }
     }
 
     private struct LossyPinnedRank: Decodable {
@@ -294,5 +356,11 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         try c.encode(shrinkIdlePins, forKey: .shrinkIdlePins)
         try c.encode(idleRank, forKey: .idleRank)
         try c.encode(fullSizePins, forKey: .fullSizePins)
+        try c.encode(groupByDesktop, forKey: .groupByDesktop)
+        try c.encode(largeCount, forKey: .largeCount)
+        try c.encode(smallCount, forKey: .smallCount)
+        try c.encode(order, forKey: .order)
+        try c.encode(orderSeeded, forKey: .orderSeeded)
+        try c.encode(pins, forKey: .pins)
     }
 }

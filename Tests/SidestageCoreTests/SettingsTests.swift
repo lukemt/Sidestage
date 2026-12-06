@@ -203,4 +203,63 @@ import Testing
         #expect(s.effectiveIdleRank == 2)
         #expect(try decode(#"{"idleRank":"x","shrinkIdlePins":true}"#).idleRank == 5)
     }
+
+    // MARK: Fixed order (rule 11) and its migration
+
+    @Test func fixedOrderDefaultsAndClamp() throws {
+        let d = SidestageSettings.default
+        #expect(!d.groupByDesktop && d.largeCount == 6 && d.smallCount == 6)
+        #expect(d.order.isEmpty && d.pins.isEmpty && !d.orderSeeded)
+        var s = SidestageSettings(largeCount: 99, smallCount: -1)
+        #expect(s.effectiveLargeCount == 30 && s.effectiveSmallCount == 0)
+        s.largeCount = 0
+        #expect(s.effectiveLargeCount == 1)
+    }
+
+    @Test func fixedOrderRoundTrips() throws {
+        let s = SidestageSettings(
+            groupByDesktop: true, largeCount: 3, smallCount: 4,
+            order: [ItemKey("b"), ItemKey(appIDs: ["c", "a"])], orderSeeded: true,
+            pins: [ItemKey("b"): .large, ItemKey(appIDs: ["c", "a"]): .small])
+        let data = try JSONEncoder().encode(s)
+        #expect(try JSONDecoder().decode(SidestageSettings.self, from: data) == s)
+        // The pins are a plain JSON object of key and level.
+        let object = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        #expect(object?["pins"] as? [String: String] == ["b": "large", "a+c": "small"])
+    }
+
+    @Test func oldPinnedRanksBecomeOrderAndSmallPins() throws {
+        let s = try decode(
+            #"{"pinnedRanks":[{"key":"b","rank":2},{"key":"a","rank":1},{"key":"c","rank":3}]}"#)
+        #expect(s.order == [ItemKey("a"), ItemKey("b"), ItemKey("c")])
+        #expect(s.pins == [ItemKey("a"): .small, ItemKey("b"): .small, ItemKey("c"): .small])
+        // The Dock's apps are still to come.
+        #expect(!s.orderSeeded)
+    }
+
+    @Test func oldFullSizePinsBecomeLarge() throws {
+        let s = try decode(
+            #"{"pinnedRanks":[{"key":"a","rank":1},{"key":"b","rank":2}],"fullSizePins":["b","notPinned"]}"#)
+        #expect(s.pins == [ItemKey("a"): .small, ItemKey("b"): .large])
+    }
+
+    @Test func showOtherSpacesBecomesGroupByDesktopOnlyWhenTheNewKeyIsAbsent() throws {
+        #expect(try decode(#"{"showOtherSpaces":true}"#).groupByDesktop)
+        #expect(try !decode(#"{"showOtherSpaces":false}"#).groupByDesktop)
+        #expect(try !decode(#"{}"#).groupByDesktop)
+        #expect(try !decode(#"{"showOtherSpaces":true,"groupByDesktop":false}"#).groupByDesktop)
+    }
+
+    @Test func newKeysWinOverOldOnes() throws {
+        let s = try decode(
+            #"{"pinnedRanks":[{"key":"a","rank":1}],"order":["x","a"],"pins":{"x":"large"}}"#)
+        #expect(s.order == [ItemKey("x"), ItemKey("a")])
+        #expect(s.pins == [ItemKey("x"): .large])
+    }
+
+    @Test func storedOrderIsNormalizedAndABadPinLosesOnlyItself() throws {
+        let s = try decode(#"{"order":["b","pid:9","b","a"],"pins":{"a":"huge","b":"small"}}"#)
+        #expect(s.order == [ItemKey("b"), ItemKey("a")])
+        #expect(s.pins == [ItemKey("b"): .small])
+    }
 }
