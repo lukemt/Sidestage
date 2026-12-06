@@ -87,12 +87,12 @@ public enum StripComposer {
                 id: StripItem.appGroup(item).id, floor: large ? .large : pin == .small ? .small : .hidden)
             return (entry, stamp(item))
         }
-        // Rule 18: a full-screen window is sized like an app of its own. It is in use while
-        // its Space is shown; one never used ranks last.
+        // Rule 18: a full-screen window is sized like an app of its own that is kept in the
+        // strip (never hidden). It is in use while its Space is shown; one never used ranks last.
         for window in fullScreen {
             let used = stamps[PlacedKey(key: ItemKey(window.appID), space: window.spaceID)]
             let large = (snapshot.currentSpaceIsFullScreen && window.spaceID == here) || kept.contains(window.appID)
-            let entry = Sizing.Entry(id: fullScreenItem(window).id, floor: large ? .large : .hidden)
+            let entry = Sizing.Entry(id: fullScreenItem(window).id, floor: large ? .large : .small)
             let index = used.flatMap { used in entries.firstIndex { ($0.stamp ?? 0) < used } } ?? entries.count
             entries.insert((entry, used), at: index)
         }

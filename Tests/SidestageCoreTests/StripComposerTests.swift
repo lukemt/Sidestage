@@ -690,11 +690,13 @@ import Testing
         let last = strip([("f", fs, 9), ("a", cur, 8), ("b", cur, 7)])
         #expect(ids(last.items) == ["app:a", "fullscreen:5"])
         #expect(last.smallItems == ["app:a"])
-        // One other item used since: small. Two: hidden, like an app.
-        #expect(strip([("a", cur, 9), ("f", fs, 8), ("b", cur, 7)]).smallItems == ["fullscreen:5"])
-        #expect(strip([("a", cur, 9), ("b", cur, 8), ("f", fs, 7)]).hidden.contains("fullscreen:5"))
-        // Never used: it ranks last.
-        #expect(strip([("a", cur, 9), ("b", cur, 8)]).hidden.contains("fullscreen:5"))
+        // Other items used since, or never used: small, and never hidden. It takes the small
+        // place, so b is hidden.
+        for used in [[("a", cur, 9), ("f", fs, 8), ("b", cur, 7)], [("a", cur, 9), ("b", cur, 8), ("f", fs, 7)],
+                     [("a", cur, UInt64(9)), ("b", cur, 8)]] {
+            #expect(strip(used).smallItems == ["fullscreen:5"])
+            #expect(strip(used).hidden == ["app:b", "app:c"])
+        }
     }
 
     @Test func aFullScreenItemIsLargeWhileItsSpaceIsShown() {
@@ -705,8 +707,9 @@ import Testing
             snap, stamps: stamps("a", "b"), settings: settings(large: 1, small: 0),
             fullScreen: [window(5, "f", space: Self.fullScreenSpace), window(6, "g", space: 4)])
         // It takes the one large place.
-        #expect(ids(strip.items) == ["fullscreen:5"])
-        #expect(strip.hidden == ["app:a", "app:b", "fullscreen:6"])
+        #expect(ids(strip.items) == ["fullscreen:5", "fullscreen:6"])
+        #expect(strip.smallItems == ["fullscreen:6"])
+        #expect(strip.hidden == ["app:a", "app:b"])
     }
 
     /// A video playing in a full-screen window on another Space: the flag makes it large.
@@ -717,8 +720,8 @@ import Testing
             compose(snap, items: [item(["a"], windowID: 1)], stamps: stamps("a"),
                     settings: settings(large: 1, small: 0), fullScreen: full, statuses: ["f": status])
         }
-        #expect(ids(strip(live("sound", .keep)).items) == ["fullscreen:5"])
-        #expect(ids(strip(live("idle", .normal)).items) == ["app:a"])
+        #expect(strip(live("sound", .keep)).smallItems == ["fullscreen:6"])
+        #expect(strip(live("idle", .normal)).smallItems == ["fullscreen:5", "fullscreen:6"])
     }
 
     @Test func aSmallFullScreenItemPairsWithASmallItem() {
