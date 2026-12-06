@@ -20,7 +20,8 @@ enum DumpCommand {
         /// Rule 9a: the ids drawn small, and the ones left out.
         var small: [String]
         var hidden: [String]
-        var pinned: [AppGroupItem]
+        /// The same items by kind, in full.
+        var apps: [AppGroupItem]
         var fullScreen: [FullScreenItem]
     }
 
@@ -70,12 +71,12 @@ enum DumpCommand {
                 live: output.strip.live.map {
                     LiveReport(id: $0.id, appGroup: $0.appGroup, fullScreen: $0.fullScreen, status: $0.statusItem)
                 },
-                shown: output.strip.pinned.map(\.id),
-                groupStarts: output.strip.pinnedGroupStarts,
+                shown: output.strip.items.map(\.id),
+                groupStarts: output.strip.groupStarts,
                 small: output.strip.smallItems.sorted(),
                 hidden: output.strip.hidden,
-                pinned: output.strip.pinned.compactMap(\.appGroup),
-                fullScreen: output.strip.pinned.compactMap(\.fullScreen)))
+                apps: output.strip.items.compactMap(\.appGroup),
+                fullScreen: output.strip.items.compactMap(\.fullScreen)))
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         encoder.dateEncodingStrategy = .iso8601

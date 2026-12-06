@@ -138,10 +138,10 @@ public enum StripComposer {
         }
 
         var strip = Strip(
-            live: live, pinned: shown, pinnedGroupStarts: groupStarts, loose: loose,
+            live: live, items: shown, groupStarts: groupStarts, loose: loose,
             smallItems: smallItems, hidden: hidden)
         for index in strip.live.indices { strip.live[index] = counted(strip.live[index], snapshot) }
-        for index in strip.pinned.indices { strip.pinned[index] = counted(strip.pinned[index], snapshot) }
+        for index in strip.items.indices { strip.items[index] = counted(strip.items[index], snapshot) }
         return strip
     }
 

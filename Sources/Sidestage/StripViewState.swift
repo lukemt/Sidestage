@@ -130,7 +130,7 @@ final class StripViewState {
     /// Rule 20: the live section, above the groups.
     var live: [StripItemViewModel] = []
     /// Rule 9: the groups, one after the other, in the order they are drawn.
-    var pinned: [StripItemViewModel] = []
+    var items: [StripItemViewModel] = []
     /// Icon edge length in points (settings.iconSize, clamped to `StripLayout.iconSizeRange`).
     var iconSize: Double = SidestageSettings.defaultIconSize
     var background: StripBackground = .glass
@@ -167,7 +167,7 @@ final class StripViewState {
 
     /// The strip proper has nothing to draw (no pill then).
     var stripIsEmpty: Bool {
-        live.isEmpty && pinned.isEmpty && !showsPermissionWarning
+        live.isEmpty && items.isEmpty && !showsPermissionWarning
     }
     /// Nothing to draw at all.
     var isEmpty: Bool { stripIsEmpty && loose.isEmpty }

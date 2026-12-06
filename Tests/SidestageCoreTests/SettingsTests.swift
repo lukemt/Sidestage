@@ -105,7 +105,7 @@ import Testing
         var engine = StripEngine()
         let out = engine.update(snapshot: s, settings: .default)
         // Rule 13: the full-screen window's own item.
-        #expect(out.strip.pinned.map(\.id) == ["fullscreen:1"])
+        #expect(out.strip.items.map(\.id) == ["fullscreen:1"])
         #expect(engine.recency.stamps.isEmpty)
         for item in out.items {
             _ = ClickResolver.resolve(item, snapshot: s, mode: .automatic)

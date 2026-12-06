@@ -350,8 +350,8 @@ final class StripModel: StripActionHandler {
 
     private func stripSignature() -> [StripSig] {
         var result: [StripSig] = []
-        let starts = Set(strip.pinnedGroupStarts)
-        for (items, live) in [(strip.live, true), (strip.pinned, false)] {
+        let starts = Set(strip.groupStarts)
+        for (items, live) in [(strip.live, true), (strip.items, false)] {
             for (index, item) in items.enumerated() {
                 let group = item.appGroup
                 result.append(
@@ -404,7 +404,7 @@ final class StripModel: StripActionHandler {
             guard settings.settings.groupByDesktop else { return "all" }
             return item.appGroup?.spaceID.map(String.init) ?? item.fullScreen.map { String($0.spaceID) } ?? "?"
         }
-        let starts = Set(strip.pinnedGroupStarts)
+        let starts = Set(strip.groupStarts)
         var groups: [String] = []
         var members: [String] = []
         var groupSpace = ""
@@ -413,13 +413,13 @@ final class StripModel: StripActionHandler {
             groups.append("\(groupSpace):[\(members.joined(separator: ","))]")
             members = []
         }
-        for (index, item) in strip.pinned.enumerated() {
+        for (index, item) in strip.items.enumerated() {
             if starts.contains(index) { flush() }
             if members.isEmpty { groupSpace = space(item) }
             members.append(label(item))
         }
         flush()
-        let all = (strip.live + strip.pinned).compactMap(\.appGroup)
+        let all = (strip.live + strip.items).compactMap(\.appGroup)
         let multi = all.filter(\.hasMultiWindowLook).map(\.key.rawValue)
         let line = "STRIP live=[\(strip.live.map(label).joined(separator: ","))] "
             + "groups=[\(groups.joined(separator: " "))] "
@@ -492,7 +492,7 @@ final class StripModel: StripActionHandler {
             apps.contains { lookOf[$0] != nil } ? apps.map { lookOf[$0] } : []
         }
 
-        let groupStarts = Set(strip.pinnedGroupStarts)
+        let groupStarts = Set(strip.groupStarts)
         func model(_ id: String, _ g: AppGroupItem, live: Bool = false, index: Int) -> StripItemViewModel {
             StripItemViewModel(
                 id: id, key: g.key,
@@ -546,7 +546,7 @@ final class StripModel: StripActionHandler {
                     looks: appLooks([status.appID]))
             }
         }
-        let pinned: [StripItemViewModel] = strip.pinned.enumerated().compactMap { index, item in
+        let shown: [StripItemViewModel] = strip.items.enumerated().compactMap { index, item in
             switch item {
             case .appGroup(let group):
                 return model(item.id, group, index: index)
@@ -557,7 +557,7 @@ final class StripModel: StripActionHandler {
             }
         }
         if state.live != live { state.live = live; changed = true }
-        if state.pinned != pinned { state.pinned = pinned; changed = true }
+        if state.items != shown { state.items = shown; changed = true }
         if changed { onContentChange?() }
     }
 

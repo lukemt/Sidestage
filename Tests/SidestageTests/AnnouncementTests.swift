@@ -308,8 +308,8 @@ struct AnnouncementTests {
                 isActive: false, hasMultiWindowLook: false)
         }
         let live = [item("status:x", ["x"])]
-        let pinned = [item("app:a+b", ["a", "b"]), item("app:b", ["b"]), item("app:c", ["c"])]
-        let find = { AnnouncementPanelController.targetItemID(for: $0, live: live, pinned: pinned) }
+        let items = [item("app:a+b", ["a", "b"]), item("app:b", ["b"]), item("app:c", ["c"])]
+        let find = { AnnouncementPanelController.targetItemID(for: $0, live: live, items: items) }
         #expect(find("x") == "status:x")
         #expect(find("b") == "app:a+b")
         #expect(find("c") == "app:c")

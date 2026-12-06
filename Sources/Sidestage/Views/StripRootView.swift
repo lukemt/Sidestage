@@ -16,10 +16,10 @@ enum StripRow: Identifiable, Equatable {
     /// Live section, gap, desktop groups (a gap before each further group; rules 9, 10a, 20).
     /// One flat list, so an item that changes section keeps its identity and slides to its new
     /// place instead of fading out and in.
-    static func rows(live: [StripItemViewModel], pinned: [StripItemViewModel]) -> [StripRow] {
+    static func rows(live: [StripItemViewModel], items: [StripItemViewModel]) -> [StripRow] {
         var rows: [StripRow] = live.map { .item($0) }
-        if !live.isEmpty && !pinned.isEmpty { rows.append(.gap("gap.live")) }
-        for item in pinned {
+        if !live.isEmpty && !items.isEmpty { rows.append(.gap("gap.live")) }
+        for item in items {
             if item.startsGroup { rows.append(.gap("gap." + item.id)) }
             rows.append(.item(item))
         }
@@ -49,16 +49,16 @@ struct StripRootView: View {
             + ["loose.top:\(state.looseAtTop)"]
             + ["gap:\(state.sectionSpacing):\(state.showsSectionDivider):\(state.itemSpacing)"]
             // Rule 9a: an item turning small or back moves its neighbours.
-            + state.pinned.filter(\.isSmall).map { "small:" + $0.id }
+            + state.items.filter(\.isSmall).map { "small:" + $0.id }
     }
 
     /// Ids of the active items: changes here animate the highlight.
     private var activeKey: [String] {
-        (state.live + state.pinned).filter { $0.isActive }.map(\.id)
+        (state.live + state.items).filter { $0.isActive }.map(\.id)
     }
 
     private var rows: [StripRow] {
-        StripRow.rows(live: state.live, pinned: state.pinned)
+        StripRow.rows(live: state.live, items: state.items)
     }
 
     /// The gap between two sections, with the optional thin line centred in it.

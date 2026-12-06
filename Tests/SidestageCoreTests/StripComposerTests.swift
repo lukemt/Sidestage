@@ -122,22 +122,22 @@ import Testing
         let strip = compose(items: [active])
         // Unchanged except for the window count the multi-window look stands for (rule 6a).
         active.multiWindowCount = 2
-        #expect(strip.pinned == [.appGroup(active)])
-        #expect(ids(strip.pinned) == ["app:a.app"])
-        #expect(strip.smallItems.isEmpty && strip.hidden.isEmpty && strip.pinnedGroupStarts.isEmpty)
+        #expect(strip.items == [.appGroup(active)])
+        #expect(ids(strip.items) == ["app:a.app"])
+        #expect(strip.smallItems.isEmpty && strip.hidden.isEmpty && strip.groupStarts.isEmpty)
     }
 
     @Test func duplicateItemKeysAppearOnce() {
         let first = item(["a.app"], windowID: 1)
         let second = item(["a.app"], windowID: 2)
         let strip = compose(items: [first, second, item(["b.app"])])
-        #expect(strip.pinned == [.appGroup(first), .appGroup(item(["b.app"]))])
+        #expect(strip.items == [.appGroup(first), .appGroup(item(["b.app"]))])
     }
 
     @Test func groupedCurrentItemsBelongToThisDesktop() {
         var single = item(["a.app"], windowID: 7)
         single.hasMultiWindowLook = true
-        let shown = compose(items: [single], settings: settings(grouped: true)).pinned.first
+        let shown = compose(items: [single], settings: settings(grouped: true)).items.first
         // Rule 9: an item of this desktop; rule 6: one stage here is no pile, even when the
         // app has windows elsewhere (they have items of their own).
         #expect(shown?.appGroup?.spaceID == Self.currentSpace)
@@ -150,16 +150,16 @@ import Testing
     @Test func itemsStandInTheFixedOrderWhateverWasUsedLast() {
         let fixed = order("c", "e", "a", "d", "b")
         let expected = ["app:c", "app:e", "app:a", "app:d", "app:b"]
-        #expect(ids(compose(items: five, order: fixed).pinned) == expected)
-        #expect(ids(compose(items: five, order: fixed, stamps: stamps("b", "d", "a")).pinned) == expected)
-        #expect(ids(compose(items: five.reversed(), order: fixed, stamps: stamps("e")).pinned) == expected)
+        #expect(ids(compose(items: five, order: fixed).items) == expected)
+        #expect(ids(compose(items: five, order: fixed, stamps: stamps("b", "d", "a")).items) == expected)
+        #expect(ids(compose(items: five.reversed(), order: fixed, stamps: stamps("e")).items) == expected)
     }
 
     @Test func keysMissingFromTheOrderComeLastByKey() {
-        #expect(ids(compose(items: five, order: order("d", "b")).pinned)
+        #expect(ids(compose(items: five, order: order("d", "b")).items)
             == ["app:d", "app:b", "app:a", "app:c", "app:e"])
         // A key listed twice counts at its first place; a key without an item is skipped.
-        #expect(ids(compose(items: five, order: order("e", "ghost", "a", "e")).pinned)
+        #expect(ids(compose(items: five, order: order("e", "ghost", "a", "e")).items)
             == ["app:e", "app:a", "app:b", "app:c", "app:d"])
     }
 
@@ -167,7 +167,7 @@ import Testing
         let pair = item(["x", "y"], windowID: 9)
         let strip = compose(items: [item(["x"], windowID: 1), pair, item(["z"], windowID: 2)],
             order: [key("x"), key("x", "y"), key("z")])
-        #expect(ids(strip.pinned) == ["app:x", "app:x+y", "app:z"])
+        #expect(ids(strip.items) == ["app:x", "app:x+y", "app:z"])
     }
 
     // MARK: - Large, small, hidden (rule 9a)
@@ -176,7 +176,7 @@ import Testing
         let strip = compose(
             items: five, order: order("a", "b", "c", "d", "e"),
             stamps: stamps("b", "a", "d", "c", "e"), settings: settings(large: 2, small: 2))
-        #expect(ids(strip.pinned) == ["app:a", "app:b", "app:c", "app:d"])
+        #expect(ids(strip.items) == ["app:a", "app:b", "app:c", "app:d"])
         #expect(strip.smallItems == ["app:c", "app:d"])
         #expect(strip.hidden == ["app:e"])
     }
@@ -184,11 +184,11 @@ import Testing
     @Test func aHiddenItemComesBackAtItsPlace() {
         let fixed = order("a", "b", "c", "d", "e")
         let two = settings(large: 2, small: 0)
-        #expect(ids(compose(items: five, order: fixed, stamps: stamps("a", "b"), settings: two).pinned)
+        #expect(ids(compose(items: five, order: fixed, stamps: stamps("a", "b"), settings: two).items)
             == ["app:a", "app:b"])
-        #expect(ids(compose(items: five, order: fixed, stamps: stamps("e", "a", "b"), settings: two).pinned)
+        #expect(ids(compose(items: five, order: fixed, stamps: stamps("e", "a", "b"), settings: two).items)
             == ["app:a", "app:e"])
-        #expect(ids(compose(items: five, order: fixed, stamps: stamps("c", "e", "a", "b"), settings: two).pinned)
+        #expect(ids(compose(items: five, order: fixed, stamps: stamps("c", "e", "a", "b"), settings: two).items)
             == ["app:c", "app:e"])
     }
 
@@ -199,7 +199,7 @@ import Testing
             items: items, order: order("a", "b", "c", "d", "e"),
             stamps: stamps("a", "b", "c", "d", "e"), settings: settings(large: 1, small: 1))
         // It takes the one large place; the most recent other item is small.
-        #expect(ids(strip.pinned) == ["app:a", "app:e"])
+        #expect(ids(strip.items) == ["app:a", "app:e"])
         #expect(strip.smallItems == ["app:a"])
         #expect(strip.hidden == ["app:b", "app:c", "app:d"])
     }
@@ -214,9 +214,9 @@ import Testing
         }
         let kept = strip(.keep)
         #expect(kept.live.isEmpty)
-        #expect(ids(kept.pinned) == ["app:a", "app:e"] && kept.smallItems == ["app:a"])
+        #expect(ids(kept.items) == ["app:a", "app:e"] && kept.smallItems == ["app:a"])
         let normal = strip(.normal)
-        #expect(ids(normal.pinned) == ["app:a", "app:b"] && normal.smallItems == ["app:b"])
+        #expect(ids(normal.items) == ["app:a", "app:b"] && normal.smallItems == ["app:b"])
     }
 
     @Test func aKeptAppKeepsItsMultiAppItemLarge() {
@@ -225,7 +225,7 @@ import Testing
         let strip = compose(
             snap, items: five + [pair], stamps: stamps("a", "b"), settings: settings(large: 1, small: 0),
             statuses: ["y": live("sound", .keep)])
-        #expect(ids(strip.pinned) == ["app:x+y"])
+        #expect(ids(strip.items) == ["app:x+y"])
     }
 
     @Test func pinsKeepAnItemInTheStripOrLarge() {
@@ -235,42 +235,42 @@ import Testing
         let small = compose(
             items: five, order: fixed, stamps: recent,
             settings: settings(large: 1, small: 1, pins: [key("e"): .small]))
-        #expect(ids(small.pinned) == ["app:a", "app:e"] && small.smallItems == ["app:e"])
+        #expect(ids(small.items) == ["app:a", "app:e"] && small.smallItems == ["app:e"])
         #expect(small.hidden == ["app:b", "app:c", "app:d"])
         // Pinned large: never small, and it uses the large place.
         let large = compose(
             items: five, order: fixed, stamps: recent,
             settings: settings(large: 1, small: 1, pins: [key("e"): .large]))
-        #expect(ids(large.pinned) == ["app:a", "app:e"] && large.smallItems == ["app:a"])
+        #expect(ids(large.items) == ["app:a", "app:e"] && large.smallItems == ["app:a"])
         // A pin gives a guarantee, no limit: pinned small and used last is large.
         let used = compose(
             items: five, order: fixed, stamps: recent,
             settings: settings(large: 1, small: 1, pins: [key("a"): .small]))
-        #expect(ids(used.pinned) == ["app:a", "app:b"] && used.smallItems == ["app:b"])
+        #expect(ids(used.items) == ["app:a", "app:b"] && used.smallItems == ["app:b"])
         // More pins than places: every pin keeps its guarantee.
         let many = compose(
             items: five, order: fixed, stamps: recent,
             settings: settings(large: 1, small: 0, pins: [key("c"): .large, key("d"): .large, key("e"): .small]))
-        #expect(ids(many.pinned) == ["app:c", "app:d", "app:e"] && many.smallItems == ["app:e"])
+        #expect(ids(many.items) == ["app:c", "app:d", "app:e"] && many.smallItems == ["app:e"])
     }
 
     @Test func itemsNeverUsedRankByTheFrontOrderOfTheirApps() {
         let strip = compose(
             snapshot(front: ["d", "c", "b", "a"]), items: Array(five.prefix(4)),
             settings: settings(large: 1, small: 1))
-        #expect(ids(strip.pinned) == ["app:c", "app:d"])
+        #expect(ids(strip.items) == ["app:c", "app:d"])
         #expect(strip.smallItems == ["app:c"])
         #expect(strip.hidden == ["app:b", "app:a"])
         // A used item ranks before every unused one.
         let used = compose(
             snapshot(front: ["d", "c", "b", "a"]), items: Array(five.prefix(4)), stamps: stamps("a"),
             settings: settings(large: 1, small: 1))
-        #expect(ids(used.pinned) == ["app:a", "app:d"] && used.smallItems == ["app:d"])
+        #expect(ids(used.items) == ["app:a", "app:d"] && used.smallItems == ["app:d"])
     }
 
     @Test func aCountOfZeroSmallItemsHidesTheRest() {
         let strip = compose(items: five, stamps: stamps("a", "b"), settings: settings(large: 2, small: 0))
-        #expect(ids(strip.pinned) == ["app:a", "app:b"])
+        #expect(ids(strip.items) == ["app:a", "app:b"])
         #expect(strip.smallItems.isEmpty && strip.hidden.count == 3)
     }
 
@@ -282,11 +282,11 @@ import Testing
         let two = settings(large: 2, small: 2)
         // a and c large, b and d small: the pair stands between a and c.
         let first = compose(items: four, order: fixed, stamps: stamps("a", "c"), settings: two)
-        #expect(ids(first.pinned) == ["app:a", "app:b", "app:d", "app:c"])
+        #expect(ids(first.items) == ["app:a", "app:b", "app:d", "app:c"])
         #expect(first.smallItems == ["app:b", "app:d"])
         // b and c large, a and d small: the pair stands between b and c.
         let second = compose(items: four, order: fixed, stamps: stamps("b", "c"), settings: two)
-        #expect(ids(second.pinned) == ["app:b", "app:a", "app:d", "app:c"])
+        #expect(ids(second.items) == ["app:b", "app:a", "app:d", "app:c"])
         #expect(second.smallItems == ["app:a", "app:d"])
     }
 
@@ -296,13 +296,13 @@ import Testing
         let strip = compose(
             items: four, order: fixed, stamps: stamps("a", "c"), settings: settings(large: 2, small: 2),
             dragged: "app:c")
-        #expect(ids(strip.pinned) == ["app:a", "app:b", "app:c", "app:d"])
+        #expect(ids(strip.items) == ["app:a", "app:b", "app:c", "app:d"])
         #expect(strip.smallItems == ["app:b", "app:d"])
         // An id that is not shown changes nothing.
         let other = compose(
             items: four, order: fixed, stamps: stamps("a", "c"), settings: settings(large: 2, small: 2),
             dragged: "app:ghost")
-        #expect(ids(other.pinned) == ["app:a", "app:b", "app:d", "app:c"])
+        #expect(ids(other.items) == ["app:a", "app:b", "app:d", "app:c"])
     }
 
     // MARK: - One list for all desktops (rule 9)
@@ -332,9 +332,9 @@ import Testing
     @Test func oneItemPerKeyForAllDesktops() {
         let (snap, here) = twoDesktops
         let strip = compose(snap, items: here, order: order("g", "a", "f", "b", "e", "c", "d"), settings: settings(large: 20))
-        #expect(ids(strip.pinned) == ["app:g", "app:a", "app:f", "app:b", "app:e", "app:c", "app:d"])
-        #expect(strip.pinnedGroupStarts.isEmpty)
-        #expect(strip.pinned.allSatisfy { $0.appGroup?.spaceID == nil })
+        #expect(ids(strip.items) == ["app:g", "app:a", "app:f", "app:b", "app:e", "app:c", "app:d"])
+        #expect(strip.groupStarts.isEmpty)
+        #expect(strip.items.allSatisfy { $0.appGroup?.spaceID == nil })
     }
 
     @Test func anItemOfAllDesktopsStandsForItsWindowsOnEachOfThem() {
@@ -347,7 +347,7 @@ import Testing
         ])
         var a = item(["a"], windowID: 1)
         a.hasMultiWindowLook = true   // rule 6: the app has a window on another Space
-        let groups = compose(snap, items: [a]).pinned.compactMap(\.appGroup)
+        let groups = compose(snap, items: [a]).items.compactMap(\.appGroup)
         #expect(groups.map(\.key.rawValue) == ["a", "e", "one"])
         // The item with a stage here keeps it.
         #expect(groups[0].stages.count == 1 && groups[0].hasMultiWindowLook && groups[0].multiWindowCount == 2)
@@ -378,12 +378,12 @@ import Testing
         let (snap, here) = twoDesktops
         let one = settings(large: 1, small: 1)
         let strip = compose(snap, items: here, stamps: placed([("e", 2, 50), ("b", 1, 10)]), settings: one)
-        #expect(ids(strip.pinned) == ["app:b", "app:e"] && strip.smallItems == ["app:b"])
+        #expect(ids(strip.items) == ["app:b", "app:e"] && strip.smallItems == ["app:b"])
         // a was used on desktop 2 last: its one item is the most recent.
         let lifted = compose(
             snap, items: here, stamps: placed([("e", 2, 50), ("b", 1, 10), ("a", 2, 99), ("a", 1, 1)]),
             settings: one)
-        #expect(ids(lifted.pinned) == ["app:a", "app:e"] && lifted.smallItems == ["app:e"])
+        #expect(ids(lifted.items) == ["app:a", "app:e"] && lifted.smallItems == ["app:e"])
     }
 
     @Test func fullScreenCurrentSpaceShowsTheSameList() {
@@ -392,8 +392,8 @@ import Testing
             window(1, "a.app", space: Self.otherSpace), window(2, "b.app", space: Self.otherSpace),
         ])
         let strip = compose(snap, order: order("b.app", "a.app"))
-        #expect(keys(strip.pinned) == ["b.app", "a.app"])
-        #expect(strip.pinned[1].appGroup?.elsewhereWindowIDs == [1])
+        #expect(keys(strip.items) == ["b.app", "a.app"])
+        #expect(strip.items[1].appGroup?.elsewhereWindowIDs == [1])
     }
 
     // MARK: - One group per desktop (rule 9)
@@ -410,15 +410,15 @@ import Testing
         // The order deliberately mixes the desktops.
         let fixed = order("three.app", "here2.app", "two-b.app", "here1.app", "two-a.app")
         let strip = compose(snap, items: here, order: fixed, settings: settings(grouped: true))
-        #expect(keys(strip.pinned) == [
+        #expect(keys(strip.items) == [
             "here2.app", "here1.app",   // this desktop
             "two-b.app", "two-a.app",   // Desktop 2
             "three.app",                // Desktop 3
         ])
-        #expect(strip.pinnedGroupStarts == [2, 4])
-        #expect(strip.pinnedGroupRange(containing: 0) == 0..<2)
-        #expect(strip.pinnedGroupRange(containing: 3) == 2..<4)
-        #expect(strip.pinnedGroupRange(containing: 4) == 4..<5)
+        #expect(strip.groupStarts == [2, 4])
+        #expect(strip.groupRange(containing: 0) == 0..<2)
+        #expect(strip.groupRange(containing: 3) == 2..<4)
+        #expect(strip.groupRange(containing: 4) == 4..<5)
     }
 
     @Test func theFirstGroupNeverStartsWithAGap() {
@@ -428,8 +428,8 @@ import Testing
             away(4, "two.app", space: 20, index: 2),
         ])
         let strip = compose(snap, order: order("three.app", "two.app"), settings: settings(grouped: true))
-        #expect(keys(strip.pinned) == ["two.app", "three.app"])
-        #expect(strip.pinnedGroupStarts == [1])
+        #expect(keys(strip.items) == ["two.app", "three.app"])
+        #expect(strip.groupStarts == [1])
     }
 
     @Test func anAppOnSeveralDesktopsHasAnItemInTheGroupOfEach() {
@@ -439,15 +439,15 @@ import Testing
             away(5, "two.app", space: 20, index: 2),
         ])
         let strip = compose(snap, order: order("multi.app", "two.app"), settings: settings(grouped: true))
-        let multis = strip.pinned.compactMap(\.appGroup).filter { $0.key == ItemKey("multi.app") }
+        let multis = strip.items.compactMap(\.appGroup).filter { $0.key == ItemKey("multi.app") }
         // One item on each desktop, each standing for its window there.
         #expect(multis.map(\.spaceID) == [20, 30])
         #expect(multis.map(\.elsewhereWindowIDs) == [[4], [3]])
         for multi in multis {
             #expect(StripComposer.homeWindow(of: multi, snapshot: snap)?.spaceID == multi.spaceID)
         }
-        #expect(ids(strip.pinned) == ["app:multi.app@20", "app:two.app@20", "app:multi.app@30"])
-        #expect(strip.pinnedGroupStarts == [2])
+        #expect(ids(strip.items) == ["app:multi.app@20", "app:two.app@20", "app:multi.app@30"])
+        #expect(strip.groupStarts == [2])
     }
 
     @Test func groupsFollowTheSpaceOrderWithTheCurrentSpaceInPlace() {
@@ -464,8 +464,8 @@ import Testing
             snap, items: [item(["here.app"], windowID: 1)], settings: settings(grouped: true),
             fullScreen: [full])
         let expected = ["app:one.app@20", "fullscreen:5", "app:here.app@1", "app:three.app@30"]
-        #expect(ids(strip.pinned) == expected)
-        #expect(strip.pinnedGroupStarts == [1, 2, 3])
+        #expect(ids(strip.items) == expected)
+        #expect(strip.groupStarts == [1, 2, 3])
 
         // The same Spaces seen from Desktop 3: nothing moves.
         let moved = SystemSnapshot(currentSpaceID: 30, windows: windows, spaceOrder: [20, 99, 1, 30])
@@ -474,21 +474,21 @@ import Testing
             stages: [StageGroup(windowIDs: [3], isActive: true)], isActive: true,
             hasMultiWindowLook: false)
         let after = compose(moved, items: [there], settings: settings(grouped: true), fullScreen: [full])
-        #expect(ids(after.pinned) == expected)
-        #expect(after.pinnedGroupStarts == strip.pinnedGroupStarts)
+        #expect(ids(after.items) == expected)
+        #expect(after.groupStarts == strip.groupStarts)
     }
 
     @Test func theBudgetIsOneForAllGroups() {
         let (snap, here) = twoDesktops
         let two = settings(large: 2, small: 0, grouped: true)
         let both = compose(snap, items: here, stamps: placed([("b", 1, 9), ("g", 2, 8)]), settings: two)
-        #expect(ids(both.pinned) == ["app:b@1", "app:g@2"])
-        #expect(both.pinnedGroupStarts == [1])
+        #expect(ids(both.items) == ["app:b@1", "app:g@2"])
+        #expect(both.groupStarts == [1])
         #expect(both.hidden.count == 6)
         // A group whose items are all hidden is not drawn.
         let one = compose(snap, items: here, stamps: placed([("b", 1, 9), ("c", 1, 8)]), settings: two)
-        #expect(ids(one.pinned) == ["app:b@1", "app:c@1"])
-        #expect(one.pinnedGroupStarts.isEmpty)
+        #expect(ids(one.items) == ["app:b@1", "app:c@1"])
+        #expect(one.groupStarts.isEmpty)
     }
 
     @Test func recencyOfADesktopsItemIsItsUseThere() {
@@ -497,7 +497,7 @@ import Testing
         let strip = compose(
             snap, items: here, stamps: placed([("a", 1, 100), ("e", 2, 5)]),
             settings: settings(large: 2, small: 0, grouped: true))
-        #expect(ids(strip.pinned) == ["app:a@1", "app:e@2"])
+        #expect(ids(strip.items) == ["app:a@1", "app:e@2"])
     }
 
     @Test func eachGroupPlacesItsOwnSmallItems() {
@@ -507,11 +507,11 @@ import Testing
             snap, items: here, order: order("a", "b", "c", "d", "e", "f", "g"),
             stamps: placed([("a", 1, 9), ("c", 1, 8), ("f", 2, 7), ("b", 1, 6), ("d", 1, 5), ("e", 2, 4), ("g", 2, 3)]),
             settings: settings(large: 3, small: 4, grouped: true))
-        #expect(ids(strip.pinned) == [
+        #expect(ids(strip.items) == [
             "app:a@1", "app:b@1", "app:d@1", "app:c@1",
             "app:e@2", "app:g@2", "app:f@2",
         ])
-        #expect(strip.pinnedGroupStarts == [4])
+        #expect(strip.groupStarts == [4])
         #expect(strip.smallItems == ["app:b@1", "app:d@1", "app:e@2", "app:g@2"])
         #expect(strip.hidden == ["app:a@2"])
         // Rule 11a: only the group of the dragged item is in its true order.
@@ -519,7 +519,7 @@ import Testing
             snap, items: here, order: order("a", "b", "c", "d", "e", "f", "g"),
             stamps: placed([("a", 1, 9), ("c", 1, 8), ("f", 2, 7), ("b", 1, 6), ("d", 1, 5), ("e", 2, 4), ("g", 2, 3)]),
             settings: settings(large: 3, small: 4, grouped: true), dragged: "app:f@2")
-        #expect(ids(dragged.pinned) == [
+        #expect(ids(dragged.items) == [
             "app:a@1", "app:b@1", "app:d@1", "app:c@1",
             "app:e@2", "app:f@2", "app:g@2",
         ])
@@ -590,7 +590,7 @@ import Testing
         back.activeStage = []
         for grouped in [false, true] {
             let out = engine.update(snapshot: back, settings: settings(grouped: grouped))
-            #expect(Set(keys(out.strip.pinned)) == ["a.app+b.app", "c.app"])
+            #expect(Set(keys(out.strip.items)) == ["a.app+b.app", "c.app"])
         }
     }
 
@@ -648,7 +648,7 @@ import Testing
         #expect(on.loose.map(\.appID) == ["menu.one", "menu.two"])
         #expect(on.loose.map(\.windowIDs) == [[10, 12], [11]])
         #expect(on.loose.map(\.id) == ["loose:menu.one", "loose:menu.two"])
-        #expect(on.pinned.isEmpty && !on.isEmpty)
+        #expect(on.items.isEmpty && !on.isEmpty)
 
         #expect(compose(snap, settings: SidestageSettings(showLooseWindows: false)).loose.isEmpty)
 
@@ -665,15 +665,15 @@ import Testing
         ])
         let here = [item(["a"], windowID: 1), item(["b"], windowID: 2)]
         let ofA = compose(snap, items: here, order: order("a", "b"), fullScreen: [window(5, "a", space: Self.fullScreenSpace)])
-        #expect(ids(ofA.pinned) == ["app:a", "fullscreen:5", "app:b"])
+        #expect(ids(ofA.items) == ["app:a", "fullscreen:5", "app:b"])
         // Its Space is not shown: small.
         #expect(ofA.smallItems == ["fullscreen:5"])
         // An app with no other window: where its item would be.
         let full = [window(5, "full", space: Self.fullScreenSpace), window(6, "full", space: 4)]
-        #expect(ids(compose(snap, items: here, order: order("a", "full", "b"), fullScreen: full).pinned)
+        #expect(ids(compose(snap, items: here, order: order("a", "full", "b"), fullScreen: full).items)
             == ["app:a", "fullscreen:5", "fullscreen:6", "app:b"])
         // No place yet: last.
-        #expect(ids(compose(snap, items: here, order: order("b", "a"), fullScreen: full).pinned)
+        #expect(ids(compose(snap, items: here, order: order("b", "a"), fullScreen: full).items)
             == ["app:b", "app:a", "fullscreen:5", "fullscreen:6"])
     }
 
@@ -685,7 +685,7 @@ import Testing
             snap, stamps: stamps("a", "b"), settings: settings(large: 1, small: 0),
             fullScreen: [window(5, "f", space: Self.fullScreenSpace), window(6, "g", space: 4)])
         // a has the one large place; the full-screen windows are there besides, never hidden.
-        #expect(ids(strip.pinned) == ["app:a", "fullscreen:5", "fullscreen:6"])
+        #expect(ids(strip.items) == ["app:a", "fullscreen:5", "fullscreen:6"])
         #expect(strip.smallItems == ["fullscreen:6"])
         #expect(strip.hidden == ["app:b"])
     }
@@ -697,7 +697,7 @@ import Testing
         let strip = compose(
             snap, items: here, order: order("a", "x", "b"), stamps: stamps("x", "a", "b"),
             settings: settings(large: 1, small: 1), fullScreen: [window(5, "b", space: Self.fullScreenSpace)])
-        #expect(ids(strip.pinned) == ["app:a", "fullscreen:5", "app:x"])
+        #expect(ids(strip.items) == ["app:a", "fullscreen:5", "app:x"])
         #expect(strip.smallItems == ["app:a", "fullscreen:5"])
         #expect(strip.hidden == ["app:b"])
     }
@@ -709,8 +709,8 @@ import Testing
         let strip = compose(
             snap, items: [item(["a"], windowID: 1)], settings: settings(grouped: true),
             fullScreen: [away(5, "f", space: 98, index: nil), away(6, "g", space: 99, index: nil)])
-        #expect(ids(strip.pinned) == ["app:a@1", "fullscreen:5", "fullscreen:6"])
-        #expect(strip.pinnedGroupStarts == [1])
+        #expect(ids(strip.items) == ["app:a@1", "fullscreen:5", "fullscreen:6"])
+        #expect(strip.groupStarts == [1])
     }
 
     // MARK: - Live section (rules 20-22)
@@ -736,12 +736,12 @@ import Testing
         let (snap, items) = threeHere
         let strip = compose(snap, items: items, statuses: ["a.app": live()])
         #expect(ids(strip.live) == ["app:a.app"])
-        #expect(keys(strip.pinned) == ["b.app", "c.app"])
+        #expect(keys(strip.items) == ["b.app", "c.app"])
         #expect(ids(strip.allItems) == ["app:a.app", "app:b.app", "app:c.app"])
         // Normal and keep statuses do not move it.
         for prominence in [StatusProminence.normal, .keep] {
             let still = compose(snap, items: items, statuses: ["a.app": live("call", prominence)])
-            #expect(still.live.isEmpty && keys(still.pinned) == ["a.app", "b.app", "c.app"])
+            #expect(still.live.isEmpty && keys(still.items) == ["a.app", "b.app", "c.app"])
         }
     }
 
@@ -751,7 +751,7 @@ import Testing
             snap, items: items, stamps: stamps("a.app", "b.app", "c.app"),
             settings: settings(large: 1, small: 0), statuses: ["a.app": live()])
         #expect(keys(strip.live) == ["a.app"])
-        #expect(keys(strip.pinned) == ["b.app"])
+        #expect(keys(strip.items) == ["b.app"])
         #expect(strip.hidden == ["app:c.app"])
     }
 
@@ -765,7 +765,7 @@ import Testing
         let away = strip.live.first?.appGroup
         #expect(strip.live.count == 1)
         #expect(away?.key == key("away.app") && away?.elsewhereWindowIDs == [2] && away?.stages.isEmpty == true)
-        #expect(keys(strip.pinned) == ["here.app", "other.app"])
+        #expect(keys(strip.items) == ["here.app", "other.app"])
     }
 
     @Test func currentSpaceItemIsPreferredOverAnotherSpace() {
@@ -783,7 +783,7 @@ import Testing
         // The other desktop's window has an item of its own there, so no pile here (rule 6).
         #expect(strip.live.first?.appGroup?.hasMultiWindowLook == false)
         // A live app leaves every desktop group.
-        #expect(keys(strip.pinned) == ["b.app"])
+        #expect(keys(strip.items) == ["b.app"])
     }
 
     @Test func itemWithTheAppsFrontWindowGoesLive() {
@@ -799,7 +799,7 @@ import Testing
             stages: [StageGroup(windowIDs: [1, 3])], isActive: false, hasMultiWindowLook: false)
         let strip = compose(snap, items: [alone, pair], statuses: ["chrome": live()])
         #expect(keys(strip.live) == ["chrome+outlook"])
-        #expect(keys(strip.pinned) == ["chrome"])
+        #expect(keys(strip.items) == ["chrome"])
     }
 
     @Test func appWithoutWindowsGetsAStatusItem() {
@@ -820,12 +820,12 @@ import Testing
         ])
         #expect(ids(strip.live) == ["status:ghost.app", "status:phone.app"])
         #expect(strip.live[0].statusItem?.appID == "ghost.app")
-        #expect(keys(strip.pinned) == ["a.app"])
+        #expect(keys(strip.items) == ["a.app"])
 
         // Keep with windows only on another Space: its item there, no status item.
         let away = snapshot(windows: [window(2, "b.app", space: Self.otherSpace)])
         let kept = compose(away, statuses: ["b.app": live("busy", .keep)])
-        #expect(kept.live.isEmpty && keys(kept.pinned) == ["b.app"])
+        #expect(kept.live.isEmpty && keys(kept.items) == ["b.app"])
     }
 
     @Test func liveOrderIsStatusStartOldestFirstTiesByAppID() {
@@ -834,7 +834,7 @@ import Testing
             snap, items: items,
             statuses: ["a.app": live(start: 30), "c.app": live(start: 10), "b.app": live(start: 10)])
         #expect(keys(strip.live) == ["b.app", "c.app", "a.app"])
-        #expect(strip.pinned.isEmpty)
+        #expect(strip.items.isEmpty)
     }
 
     @Test func multiAppItemIsLiveOnceAtItsOldestStatus() {
@@ -850,7 +850,7 @@ import Testing
             snap, items: [pair, item(["z.app"], windowID: 3)],
             statuses: ["x.app": live(start: 30), "z.app": live(start: 20), "y.app": live(start: 10)])
         #expect(keys(strip.live) == ["x.app+y.app", "z.app"])
-        #expect(strip.pinned.isEmpty)
+        #expect(strip.items.isEmpty)
     }
 
     @Test func fullScreenSpaceShowsTheLiveSection() {
@@ -870,7 +870,7 @@ import Testing
             snap, items: [item(["a.app"], windowID: 1)], fullScreen: [full, other],
             statuses: ["full.app": live()])
         #expect(ids(strip.live) == ["fullscreen:5"])
-        #expect(ids(strip.pinned) == ["app:a.app", "fullscreen:6"])
+        #expect(ids(strip.items) == ["app:a.app", "fullscreen:6"])
     }
 
     @Test func aLiveAppLeavesEveryDesktopGroup() {
@@ -878,6 +878,6 @@ import Testing
         let strip = compose(
             snap, items: here, settings: settings(large: 20, grouped: true), statuses: ["a": live()])
         #expect(ids(strip.live) == ["app:a@1"])
-        #expect(!strip.pinned.contains { $0.appGroup?.key == key("a") })
+        #expect(!strip.items.contains { $0.appGroup?.key == key("a") })
     }
 }

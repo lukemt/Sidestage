@@ -324,8 +324,8 @@ public enum StripItem: Sendable, Hashable, Identifiable {
 /// The composed strip: live section on top, then the groups (rules 9, 20).
 ///
 /// Invariants:
-/// - No item id appears twice across `live` and `pinned`.
-/// - `pinned` holds the groups one after the other, each in the order it is drawn: the fixed
+/// - No item id appears twice across `live` and `items`.
+/// - `items` holds the groups one after the other, each in the order it is drawn: the fixed
 ///   order of rule 11 with the small items moved together (rule 9a). One group per desktop, or
 ///   a single group for all desktops (rule 9).
 /// - Status items (rule 22) are in `live` only.
@@ -334,14 +334,14 @@ public struct Strip: Sendable, Hashable {
     /// first. Above the groups, separated by the section gap.
     public var live: [StripItem]
     /// Rule 9: the groups, one after the other.
-    public var pinned: [StripItem]
-    /// Rule 9: indices in `pinned` where a further group begins. Ascending, never 0.
+    public var items: [StripItem]
+    /// Rule 9: indices in `items` where a further group begins. Ascending, never 0.
     /// Full-screen window items of neighbouring Spaces share one group.
-    public var pinnedGroupStarts: [Int]
+    public var groupStarts: [Int]
     /// Rule 17: one item per app with loose windows, the app with the front window first.
     /// Drawn outside the strip proper; not part of `allItems`.
     public var loose: [LooseWindowItem]
-    /// Rule 9a: ids of the items in `pinned` that are drawn small.
+    /// Rule 9a: ids of the items in `items` that are drawn small.
     public var smallItems: Set<String>
     /// Rule 9a: ids of the items the budget left out, most recently used first. They are in no
     /// section; listed for the log and the dump.
@@ -349,30 +349,30 @@ public struct Strip: Sendable, Hashable {
 
     public init(
         live: [StripItem] = [],
-        pinned: [StripItem] = [], pinnedGroupStarts: [Int] = [],
+        items: [StripItem] = [], groupStarts: [Int] = [],
         loose: [LooseWindowItem] = [], smallItems: Set<String> = [], hidden: [String] = []
     ) {
         self.hidden = hidden
         self.smallItems = smallItems
         self.live = live
         self.loose = loose
-        self.pinned = pinned
-        self.pinnedGroupStarts = pinnedGroupStarts
+        self.items = items
+        self.groupStarts = groupStarts
     }
 
-    /// Bounds in `pinned` of the group that holds `index`.
-    public func pinnedGroupRange(containing index: Int) -> Range<Int> {
-        let lower = pinnedGroupStarts.last { $0 <= index } ?? 0
-        let upper = pinnedGroupStarts.first { $0 > index } ?? pinned.count
+    /// Bounds in `items` of the group that holds `index`.
+    public func groupRange(containing index: Int) -> Range<Int> {
+        let lower = groupStarts.last { $0 <= index } ?? 0
+        let upper = groupStarts.first { $0 > index } ?? items.count
         return lower..<upper
     }
 
     public static let empty = Strip()
 
-    public var isEmpty: Bool { live.isEmpty && pinned.isEmpty && loose.isEmpty }
+    public var isEmpty: Bool { live.isEmpty && items.isEmpty && loose.isEmpty }
 
     /// Live items, then the groups.
-    public var allItems: [StripItem] { live + pinned }
+    public var allItems: [StripItem] { live + items }
 }
 
 /// What a click on an item should do (rules 14-16). Executed by the system layer.
