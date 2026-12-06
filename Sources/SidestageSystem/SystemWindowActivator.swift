@@ -46,8 +46,10 @@ public final class SystemWindowActivator: WindowActivator {
             let ok = app.activate(options: [])
             steps.append("activate=\(ok)")
             try? await Task.sleep(for: .milliseconds(250))
-            let verified = Self.isVerified(pid: pid, windowID: windowID)
-            steps.append("verified=\(verified)")
+            let top = Self.topWindow(
+                in: Self.onScreenWindows(), known: snapshot.map { Set($0.windows.map(\.id)).union([windowID]) })
+            let verified = NSWorkspace.shared.frontmostApplication?.processIdentifier == pid && top == windowID
+            steps.append(verified ? "verified=true" : "verified=false top=\(top.map(String.init) ?? "none")")
             if verified {
                 finish(windowID, pid, path, steps, true, started)
                 return true
@@ -94,18 +96,24 @@ public final class SystemWindowActivator: WindowActivator {
         return targetIsFrontmostApp ? .privateDirect : .publicFirst
     }
 
-    private static func isVerified(pid: pid_t, windowID: WindowID) -> Bool {
-        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
-              let list = CGWindowListCopyWindowInfo(
-                [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
-        else { return false }
+    private static func onScreenWindows() -> [[String: Any]] {
+        CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+            as? [[String: Any]] ?? []
+    }
+
+    /// The topmost normal window in a front-to-back window list. `known` limits it to the
+    /// windows of the snapshot, so overlays and panels of other apps do not count.
+    /// The public call is verified against this and not against the app's own windows: Chrome
+    /// can become the frontmost app while its window stays behind a web app window.
+    static func topWindow(in list: [[String: Any]], known: Set<WindowID>?) -> WindowID? {
         for entry in list {
             guard (entry[kCGWindowLayer as String] as? Int) == 0,
-                  (entry[kCGWindowOwnerPID as String] as? Int32) == pid
+                  let id = entry[kCGWindowNumber as String] as? UInt32,
+                  known?.contains(id) ?? true
             else { continue }
-            return (entry[kCGWindowNumber as String] as? UInt32) == windowID
+            return id
         }
-        return false
+        return nil
     }
 
     private func finish(
