@@ -150,8 +150,9 @@ app must also be listed under allowed origins in Settings.
 
 Sidestage comes with a helper that shows whether you are muted in a Discord voice channel:
 while you are in a channel, Discord moves to the live section glowing red with a small
-microphone at the corner (you are being heard), green with a struck-out microphone when you
-are muted, green with struck-out headphones when you are deafened. Discord
+microphone at the corner (you are being heard), yellow with a struck-out microphone when you
+are muted (the colour of an app that plays sound), white with struck-out headphones when you
+are deafened. Discord
 only talks to registered applications, so you need one of your own:
 
 1. In the [Discord developer portal](https://discord.com/developers/applications) create an

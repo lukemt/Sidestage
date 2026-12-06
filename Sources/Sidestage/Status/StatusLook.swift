@@ -63,9 +63,9 @@ struct StatusLook: Equatable {
     var isAnimated: Bool { (image?.frames.count ?? 0) > 1 || effect == .pulse }
 
     /// The built-in badge of a state (rule 23): `call` is a red microphone, like a record
-    /// light (green and crossed out with the `mic-off` flag: nothing is being recorded; grey
-    /// struck-out headphones with `deafened`: nothing is heard either), `sound` a yellow
-    /// loudspeaker, `attention` a
+    /// light (yellow and crossed out with the `mic-off` flag: only sound is left, so it is the
+    /// colour of `sound`; grey struck-out headphones with `deafened`: nothing is heard
+    /// either), `sound` a yellow loudspeaker, `attention` a
     /// blue dot or its blue count bubble. Any other state with a
     /// positive `count` shows the count; otherwise no badge.
     static func builtInBadge(for status: AppStatus) -> Badge {
@@ -73,7 +73,7 @@ struct StatusLook: Equatable {
         case "call":
             if status.flags.contains("deafened") { return .symbol("headphones.slash", .gray) }
             return status.flags.contains("mic-off")
-                ? .symbol("mic.slash.fill", .green) : .symbol("mic.fill", .red)
+                ? .symbol("mic.slash.fill", .yellow) : .symbol("mic.fill", .red)
         case "sound":
             return .symbol("speaker.wave.2.fill", .yellow)
         case "attention":
@@ -153,13 +153,13 @@ final class StatusLookResolver {
         if look.image == nil && !waiting {
             look.badge = StatusLook.builtInBadge(for: status)
             // A call lights its whole tile: red and breathing while the microphone is live,
-            // steady green while muted, steady white while deafened. An effect sent with the
+            // steady yellow while muted (like `sound`), steady white while deafened. An effect sent with the
             // status wins.
             if status.state == "call", status.effect == nil {
                 let deafened = status.flags.contains("deafened")
                 let live = !status.flags.contains("mic-off") && !deafened
                 look.effect = live ? .pulse : .glow
-                look.effectColor = deafened ? .white : live ? .red : .green
+                look.effectColor = deafened ? .white : live ? .red : .yellow
             }
             // An app playing sound: steady yellow.
             if status.state == "sound", status.effect == nil {

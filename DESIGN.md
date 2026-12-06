@@ -211,7 +211,7 @@ windows never seen on the current Space (only if the cache proves too thin).
     folder; the `image` address sent with the status (http, https or file; fetched once per
     address, at most 5 MB, animated images play); the built-in looks — `call` lights the tile
     around the icon red, breathing, with a red microphone badge at the corner, like a record
-    light; with the flag `mic-off` the tile is steady green with a struck-out microphone, with
+    light; with the flag `mic-off` the tile is steady yellow with a struck-out microphone (only sound is left, so it is the colour of `sound`), with
     `deafened` steady white with grey struck-out headphones (nothing is heard); `sound` lights
     the tile steady yellow with a loudspeaker badge; `attention` is a blue dot at the
     corner. A microphone in the middle of the icon was tried and hid the app.
