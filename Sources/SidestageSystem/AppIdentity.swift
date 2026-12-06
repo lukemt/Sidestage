@@ -9,7 +9,7 @@ public enum AppIdentity {
     public static let ownPID: pid_t = ProcessInfo.processInfo.processIdentifier
 
     /// Prefix of the fallback id for apps without a bundle identifier.
-    public static let pidPrefix = "pid:"
+    public static let pidPrefix = ItemKey.transientAppPrefix
 
     /// Bundle identifier, falling back to "pid:<n>". Never contains "+".
     public static func appID(for app: NSRunningApplication) -> AppID {

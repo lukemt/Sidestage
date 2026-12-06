@@ -1,4 +1,4 @@
-// Interfaces the future SidestageSystem layer implements. Declarations only; the core never
+// Interfaces the SidestageSystem layer implements. Declarations only; the core never
 // calls them. All are main-actor isolated because AX, NSWorkspace and window-server calls are
 // made from the main thread.
 
@@ -53,6 +53,13 @@ public protocol StageReader: AnyObject {
 public protocol FrontOrderSource: AnyObject {
     /// App ids, frontmost first.
     func frontToBackAppIDs() -> [AppID]
+}
+
+/// The apps the user keeps in the Dock, for the first order of the strip (rule 11).
+@MainActor
+public protocol DockAppsSource: AnyObject {
+    /// Bundle ids of the Dock's kept apps, in Dock order. Empty when unreadable.
+    func persistentAppIDs() -> [AppID]
 }
 
 /// Brings a window and its stage to the front (DESIGN.md "Activation").

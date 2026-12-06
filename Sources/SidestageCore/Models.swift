@@ -121,6 +121,33 @@ public struct ItemKey: RawRepresentable, Sendable, Hashable, Comparable, Codable
     }
 }
 
+extension ItemKey {
+    /// Prefix of the app id given to an app without a bundle identifier (`pid:<n>`). Such an
+    /// id is only good for as long as the process runs.
+    public static let transientAppPrefix = "pid:"
+
+    /// One of the apps has an id that does not outlive its process, so the key is not worth
+    /// remembering once its item has gone.
+    public var isTransient: Bool {
+        appIDs.contains { $0.hasPrefix(Self.transientAppPrefix) }
+    }
+}
+
+/// What a pin guarantees for an item key (rule 11). A pin says nothing about the place.
+public enum PinLevel: String, Sendable, Hashable, Codable, CaseIterable {
+    /// "Keep in Strip": never hidden.
+    case small
+    /// "Keep Large": never small or hidden.
+    case large
+}
+
+/// How an item is drawn (rule 9a).
+public enum ItemSize: Sendable, Hashable {
+    case large
+    case small
+    case hidden
+}
+
 extension ItemKey: CodingKeyRepresentable {
     private struct Key: CodingKey {
         var stringValue: String
