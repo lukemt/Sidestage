@@ -56,10 +56,10 @@ To update, pull and run `scripts/run.sh` again.
   or the settings window of a menu-bar app, appear as glowing outlines above or below the
   strip. A click brings the window forward.
 
-- **Calls**: an app in a call glows red where it is and stays large for as long as the
+- **Calls**: an app in a call glows orange where it is and stays large for as long as the
   call lasts. Sidestage notices a call by the app holding the microphone. With "Move apps in
   a call to the top" on, the app moves to the **live section** (very top) instead.
-  An app that plays sound glows yellow where it is and stays large while it plays.
+  An app that plays sound glows yellow-green where it is and stays large while it plays.
   While something records or shares your screen the strip turns purple, and announcements
   only mark the app's icon instead of showing their text. To see them anyway, right-click
   the strip and turn on "Show Announcements While Sharing"; it lasts until the sharing ends.
@@ -149,8 +149,8 @@ app must also be listed under allowed origins in Settings.
 ### Discord mute state
 
 Sidestage comes with a helper that shows whether you are muted in a Discord voice channel:
-while you are in a channel, Discord moves to the live section glowing red with a small
-microphone at the corner (you are being heard), yellow with a struck-out microphone when you
+while you are in a channel, Discord moves to the live section glowing orange with a small
+microphone at the corner (you are being heard), yellow-green with a struck-out microphone when you
 are muted (the colour of an app that plays sound), white with struck-out headphones when you
 are deafened. Discord
 only talks to registered applications, so you need one of your own:

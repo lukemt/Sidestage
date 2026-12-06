@@ -821,7 +821,7 @@ struct StripModelTests {
         let changes = rig.changes.n
         rig.model.statusCenter.set(call(), for: "B", source: .api)
         let b = rig.model.state.items.first { $0.id == "app:B@1" }
-        #expect(b?.look(at: 0)?.badge == .symbol("mic.fill", .red))
+        #expect(b?.look(at: 0)?.badge == .symbol("mic.fill", .orange))
         #expect(rig.reader.calls == reads)
         #expect(rig.changes.n == changes + 1)
         rig.model.statusCenter.clear(app: "B", source: .api)

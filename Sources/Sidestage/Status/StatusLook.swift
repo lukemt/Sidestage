@@ -20,6 +20,9 @@ struct StatusColor: Equatable, Sendable {
     static let purple = StatusColor(red: 0.69, green: 0.32, blue: 0.87)
     static let white = StatusColor(red: 1, green: 1, blue: 1)
     static let gray = StatusColor(red: 0.56, green: 0.56, blue: 0.58)
+    /// The built-in look of sound: a yellow leaning to green, clear of the orange of a live
+    /// microphone. Not a name a status can send.
+    static let sound = StatusColor(red: 0.8, green: 0.87, blue: 0.1)
 
     static let named: [String: StatusColor] = [
         "red": .red, "orange": .orange, "yellow": .yellow, "green": .green, "blue": .blue,
@@ -62,10 +65,10 @@ struct StatusLook: Equatable {
     /// Needs a running clock: an animation or a pulse.
     var isAnimated: Bool { (image?.frames.count ?? 0) > 1 || effect == .pulse }
 
-    /// The built-in badge of a state (rule 23): `call` is a red microphone, like a record
-    /// light (yellow and crossed out with the `mic-off` flag: only sound is left, so it is the
+    /// The built-in badge of a state (rule 23): `call` is an orange microphone, the
+    /// colour macOS marks a microphone in use with (yellow-green and crossed out with the `mic-off` flag: only sound is left, so it is the
     /// colour of `sound`; grey struck-out headphones with `deafened`: nothing is heard
-    /// either), `sound` a yellow loudspeaker, `attention` a
+    /// either), `sound` a yellow-green loudspeaker, `attention` a
     /// blue dot or its blue count bubble. Any other state with a
     /// positive `count` shows the count; otherwise no badge.
     static func builtInBadge(for status: AppStatus) -> Badge {
@@ -73,9 +76,9 @@ struct StatusLook: Equatable {
         case "call":
             if status.flags.contains("deafened") { return .symbol("headphones.slash", .gray) }
             return status.flags.contains("mic-off")
-                ? .symbol("mic.slash.fill", .yellow) : .symbol("mic.fill", .red)
+                ? .symbol("mic.slash.fill", .sound) : .symbol("mic.fill", .orange)
         case "sound":
-            return .symbol("speaker.wave.2.fill", .yellow)
+            return .symbol("speaker.wave.2.fill", .sound)
         case "attention":
             if let count = status.count, count > 0 { return .count(count) }
             return .dot(status.color.flatMap(StatusColor.parse) ?? .blue)
@@ -152,19 +155,19 @@ final class StatusLookResolver {
         }
         if look.image == nil && !waiting {
             look.badge = StatusLook.builtInBadge(for: status)
-            // A call lights its whole tile: red and breathing while the microphone is live,
-            // steady yellow while muted (like `sound`), steady white while deafened. An effect sent with the
+            // A call lights its whole tile: orange and breathing while the microphone is live,
+            // steady yellow-green while muted (like `sound`), steady white while deafened. An effect sent with the
             // status wins.
             if status.state == "call", status.effect == nil {
                 let deafened = status.flags.contains("deafened")
                 let live = !status.flags.contains("mic-off") && !deafened
                 look.effect = live ? .pulse : .glow
-                look.effectColor = deafened ? .white : live ? .red : .yellow
+                look.effectColor = deafened ? .white : live ? .orange : .sound
             }
-            // An app playing sound: steady yellow.
+            // An app playing sound: steady yellow-green.
             if status.state == "sound", status.effect == nil {
                 look.effect = .glow
-                look.effectColor = .yellow
+                look.effectColor = .sound
             }
         } else if look.image != nil, let count = status.count, count > 0 {
             look.badge = .count(count)

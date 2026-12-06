@@ -18,8 +18,8 @@ struct StatusLookTests {
     }
 
     @Test func builtInBadges() {
-        #expect(StatusLook.builtInBadge(for: status("call")) == .symbol("mic.fill", .red))
-        #expect(StatusLook.builtInBadge(for: status("call", flags: ["mic-off"])) == .symbol("mic.slash.fill", .yellow))
+        #expect(StatusLook.builtInBadge(for: status("call")) == .symbol("mic.fill", .orange))
+        #expect(StatusLook.builtInBadge(for: status("call", flags: ["mic-off"])) == .symbol("mic.slash.fill", .sound))
         #expect(StatusLook.builtInBadge(for: status("call", flags: ["mic-off", "deafened"])) == .symbol("headphones.slash", .gray))
         #expect(StatusLook.builtInBadge(for: status("call", flags: ["deafened"])) == .symbol("headphones.slash", .gray))
         #expect(StatusLook.builtInBadge(for: status("attention")) == .dot(.blue))
@@ -79,7 +79,7 @@ struct StatusLookTests {
         // Unknown state, no image: nothing changes.
         #expect(resolver.look(for: status("working"), app: "A") == nil)
         // Built-in only.
-        #expect(resolver.look(for: status("call"), app: "A")?.badge == .symbol("mic.fill", .red))
+        #expect(resolver.look(for: status("call"), app: "A")?.badge == .symbol("mic.fill", .orange))
 
         // The sent image: nothing while it loads (no badge flashing up), then its frames.
         let withImage = status("call", image: sent)
@@ -127,23 +127,23 @@ struct StatusLookTests {
         #expect(pulse?.isAnimated == true)
     }
 
-    @Test func soundLightsSteadyYellow() {
+    @Test func soundLightsSteadyYellowGreen() {
         let (resolver, _) = resolver(served: [:])
         let look = resolver.look(for: status("sound"), app: "A")
-        #expect(look?.badge == .symbol("speaker.wave.2.fill", .yellow))
+        #expect(look?.badge == .symbol("speaker.wave.2.fill", .sound))
         #expect(look?.effect == .glow)
-        #expect(look?.effectColor == .yellow)
+        #expect(look?.effectColor == .sound)
         #expect(look?.isAnimated == false)
     }
 
-    @Test func callLightsRedYellowOrWhite() {
+    @Test func callLightsOrangeYellowGreenOrWhite() {
         let (resolver, _) = resolver(served: [:])
         let live = resolver.look(for: status("call"), app: "A")
         #expect(live?.effect == .pulse)
-        #expect(live?.effectColor == .red)
+        #expect(live?.effectColor == .orange)
         let muted = resolver.look(for: status("call", flags: ["mic-off"]), app: "A")
         #expect(muted?.effect == .glow)
-        #expect(muted?.effectColor == .yellow)
+        #expect(muted?.effectColor == .sound)
         let deafened = resolver.look(for: status("call", flags: ["mic-off", "deafened"]), app: "A")
         #expect(deafened?.effect == .glow)
         #expect(deafened?.effectColor == .white)

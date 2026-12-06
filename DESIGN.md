@@ -210,10 +210,11 @@ windows never seen on the current Space (only if the cache proves too thin).
     `Looks/<app id>/<state>.png` (or `.apng`, `.gif`) in Sidestage's Application Support
     folder; the `image` address sent with the status (http, https or file; fetched once per
     address, at most 5 MB, animated images play); the built-in looks — `call` lights the tile
-    around the icon red, breathing, with a red microphone badge at the corner, like a record
-    light; with the flag `mic-off` the tile is steady yellow with a struck-out microphone (only sound is left, so it is the colour of `sound`), with
+    around the icon orange, breathing, with an orange microphone badge at the corner, the
+    colour macOS marks a microphone in use with; with the flag `mic-off` the tile is steady yellow-green with a struck-out microphone (only sound is left, so it is the colour of `sound`), with
     `deafened` steady white with grey struck-out headphones (nothing is heard); `sound` lights
-    the tile steady yellow with a loudspeaker badge; `attention` is a blue dot at the
+    the tile steady yellow-green with a loudspeaker badge (greener than plain yellow, to stand
+    clear of the orange); `attention` is a blue dot at the
     corner. A microphone in the middle of the icon was tried and hid the app.
     `mode` says whether an image lies over the icon (`over`, default) or stands in for it
     (`replace`). `effect` (`glow`, `pulse`) with `color` adds light behind the icon, a `count`
