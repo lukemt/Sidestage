@@ -166,9 +166,10 @@ windows never seen on the current Space (only if the cache proves too thin).
     full screen only has no item besides, and rule 15 always gets native App Exposé.
     In the one list it stands directly after the item of its app, or where that item would be.
     With groups it stands at the place of its Space in the Mission Control order (rule 9);
-    full-screen windows next to each other form one group. It is large while its Space is the
-    current one or its app has a `keep` status (rule 21), and small otherwise, is never hidden, uses no place of rule 9a and cannot be
-    pinned or dragged. A click goes to the window. Off: a full-screen window is a window on another Space
+    full-screen windows next to each other form one group. It is sized like an app of its own (rule 9a): it is
+    used while its Space is the current one, stays large after that until enough other items
+    were used, then turns small and hidden; one never used ranks last. It is always large while
+    its Space is shown or its app has a `keep` status (rule 21). It cannot be pinned or dragged. A click goes to the window. Off: a full-screen window is a window on another Space
     like any other (rules 6, 12, 15).
 
 ### Loose windows

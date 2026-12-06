@@ -40,7 +40,11 @@ public struct StripEngine: Sendable, Hashable {
         let snapshot = own ? full.withoutFullScreenWindows() : full
         let items = ItemBuilder.build(stages: stages, snapshot: snapshot)
         recency.retain(apps: Set(full.windows.map(\.appID)))
-        let activeKey = snapshot.currentSpaceIsFullScreen ? nil : items.first(where: \.isActive)?.key
+        // A full-screen window is used while its Space is shown (rule 18).
+        let activeKey = snapshot.currentSpaceIsFullScreen
+            ? (own ? full.fullScreenWindows.first { $0.spaceID == full.currentSpaceID && !$0.appID.isEmpty } : nil)
+                .map { ItemKey($0.appID) }
+            : items.first(where: \.isActive)?.key
         recency.observe(active: activeKey.map { PlacedKey(key: $0, space: full.currentSpaceID) })
 
         let elsewhere = StripComposer.otherSpaceItems(

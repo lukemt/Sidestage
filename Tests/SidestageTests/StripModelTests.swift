@@ -599,8 +599,8 @@ struct StripModelTests {
         #expect(shown.map(\.startsGroup) == [false, false, true, true])
         #expect(shown.map(\.fullScreenTitle) == [nil, nil, "Film", nil])
         #expect(shown.map(\.hasMultiWindowLook) == [false, false, false, false])
-        // Its Space is not shown: small (rule 18).
-        #expect(shown.map(\.isSmall) == [false, false, true, false])
+        // Sized like an app of its own (rule 18): there is room, so it is large.
+        #expect(shown.map(\.isSmall) == [false, false, false, false])
 
         // It cannot be pinned.
         rig.model.setPin(itemID: "fullscreen:9", level: .large)

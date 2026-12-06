@@ -209,8 +209,8 @@ private func ids(_ section: [StripItem]) -> [String] { section.map(\.id) }
         ])
         // Neighbouring full-screen windows share a group.
         #expect(r.strip.groupStarts == [1, 3, 4])
-        // Their Spaces are not shown: small.
-        #expect(r.strip.smallItems == ["fullscreen:3", "fullscreen:4", "fullscreen:5"])
+        // Sized like apps of their own (rule 18): there is room, so they are large.
+        #expect(r.strip.smallItems.isEmpty)
 
         // Chrome's full-screen window is no window of the Chrome item: no pile, a plain click.
         let item = r.strip.items[0].appGroup!
@@ -220,13 +220,16 @@ private func ids(_ section: [StripItem]) -> [String] { section.map(\.id) }
         #expect(ClickResolver.resolve(item, snapshot: seen, mode: .automatic) == .none)
 
         // One list: each full-screen window directly after its app, or where the app would be
-        // (Xcode's, Chrome, Chrome's, Notes, Outlook's). Small ones share a line like any
-        // small item, so Xcode's and Chrome's stand together above Chrome (rule 9a).
+        // (Xcode's, Chrome, Chrome's, Notes, Outlook's).
         p.settings.groupByDesktop = false
         p.settings.order = [ItemKey(xcode), ItemKey(chrome), ItemKey(notes), ItemKey(outlook)]
         let flat = p.run(s).strip
-        #expect(ids(flat.items) == ["fullscreen:3", "fullscreen:5", "app:" + chrome, "app:" + notes, "fullscreen:4"])
+        #expect(ids(flat.items) == ["fullscreen:3", "app:" + chrome, "fullscreen:5", "app:" + notes, "fullscreen:4"])
         #expect(flat.groupStarts.isEmpty)
+        // With two large places the never used full-screen windows are small and share a line
+        // like any small item, so Xcode's and Chrome's stand together above Chrome (rule 9a).
+        p.settings.largeCount = 2
+        #expect(ids(p.run(s).strip.items) == ["fullscreen:3", "fullscreen:5", "app:" + chrome, "app:" + notes, "fullscreen:4"])
         // The order as it is, while an item is dragged (rule 11a).
         let lifted = p.engine.update(snapshot: s, settings: p.settings, order: p.settings.order, dragged: "app:" + notes)
         #expect(ids(lifted.strip.items) == ["fullscreen:3", "app:" + chrome, "fullscreen:5", "app:" + notes, "fullscreen:4"])
@@ -242,7 +245,6 @@ private func ids(_ section: [StripItem]) -> [String] { section.map(\.id) }
         let r = p.run(s)
         // An app that is full screen only has no item besides.
         #expect(ids(r.strip.items) == ["app:" + chrome, "fullscreen:3"])
-        #expect(r.strip.smallItems == ["fullscreen:3"])
 
         // On the full-screen Space itself (rule 13): the same places, its own item large.
         var there = s
@@ -252,8 +254,10 @@ private func ids(_ section: [StripItem]) -> [String] { section.map(\.id) }
         #expect(ids(fs.items) == ["app:" + chrome, "fullscreen:3"])
         #expect(fs.smallItems.isEmpty)
         #expect(fs.items[0].appGroup?.elsewhereWindowIDs == [1])
-        // Nothing is stamped while there.
-        #expect(!p.recency.stamps.keys.contains { $0.key == ItemKey(xcode) })
+        // Being there is using it: it stays large after leaving, until it falls out (rule 18).
+        #expect(p.recency.stamps[PlacedKey(key: ItemKey(xcode), space: 5)] != nil)
+        p.settings.largeCount = 1
+        #expect(p.run(s).strip.smallItems == ["fullscreen:3"])
     }
 
     @Test func fullScreenSettingOffKeepsTheOldRules() {

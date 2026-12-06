@@ -666,8 +666,8 @@ import Testing
         let here = [item(["a"], windowID: 1), item(["b"], windowID: 2)]
         let ofA = compose(snap, items: here, order: order("a", "b"), fullScreen: [window(5, "a", space: Self.fullScreenSpace)])
         #expect(ids(ofA.items) == ["app:a", "fullscreen:5", "app:b"])
-        // Its Space is not shown: small.
-        #expect(ofA.smallItems == ["fullscreen:5"])
+        // Sized like an app of its own: there is room, so it is large.
+        #expect(ofA.smallItems.isEmpty)
         // An app with no other window: where its item would be.
         let full = [window(5, "full", space: Self.fullScreenSpace), window(6, "full", space: 4)]
         #expect(ids(compose(snap, items: here, order: order("a", "full", "b"), fullScreen: full).items)
@@ -677,37 +677,58 @@ import Testing
             == ["app:b", "app:a", "fullscreen:5", "fullscreen:6"])
     }
 
-    @Test func aFullScreenItemIsLargeOnItsOwnSpaceAndUsesNoPlace() {
+    @Test func aFullScreenItemIsSizedLikeAnAppOfItsOwn() {
+        let snap = snapshot(windows: (1...3).map { window(WindowID($0), ["a", "b", "c"][$0 - 1], space: Self.currentSpace) })
+        let here = [item(["a"], windowID: 1), item(["b"], windowID: 2), item(["c"], windowID: 3)]
+        let full = [window(5, "f", space: Self.fullScreenSpace)]
+        func strip(_ used: [(AppID, SpaceID, UInt64)]) -> Strip {
+            compose(snap, items: here, order: order("a", "b", "c", "f"), stamps: placed(used),
+                    settings: settings(large: 1, small: 1), fullScreen: full)
+        }
+        let cur = Self.currentSpace, fs = Self.fullScreenSpace
+        // Used last: it stays large after its Space was left, and takes the large place.
+        let last = strip([("f", fs, 9), ("a", cur, 8), ("b", cur, 7)])
+        #expect(ids(last.items) == ["app:a", "fullscreen:5"])
+        #expect(last.smallItems == ["app:a"])
+        // One other item used since: small. Two: hidden, like an app.
+        #expect(strip([("a", cur, 9), ("f", fs, 8), ("b", cur, 7)]).smallItems == ["fullscreen:5"])
+        #expect(strip([("a", cur, 9), ("b", cur, 8), ("f", fs, 7)]).hidden.contains("fullscreen:5"))
+        // Never used: it ranks last.
+        #expect(strip([("a", cur, 9), ("b", cur, 8)]).hidden.contains("fullscreen:5"))
+    }
+
+    @Test func aFullScreenItemIsLargeWhileItsSpaceIsShown() {
         let snap = SystemSnapshot(
             currentSpaceID: Self.fullScreenSpace, currentSpaceIsFullScreen: true,
             windows: [window(1, "a", space: Self.currentSpace), window(2, "b", space: Self.currentSpace)])
         let strip = compose(
             snap, stamps: stamps("a", "b"), settings: settings(large: 1, small: 0),
             fullScreen: [window(5, "f", space: Self.fullScreenSpace), window(6, "g", space: 4)])
-        // a has the one large place; the full-screen windows are there besides, never hidden.
-        #expect(ids(strip.items) == ["app:a", "fullscreen:5", "fullscreen:6"])
-        #expect(strip.smallItems == ["fullscreen:6"])
-        #expect(strip.hidden == ["app:b"])
+        // It takes the one large place.
+        #expect(ids(strip.items) == ["fullscreen:5"])
+        #expect(strip.hidden == ["app:a", "app:b", "fullscreen:6"])
     }
 
     /// A video playing in a full-screen window on another Space: the flag makes it large.
     @Test func aFullScreenItemIsLargeWhileItsAppHasAKeepStatus() {
         let snap = snapshot(windows: [window(1, "a", space: Self.currentSpace)])
         let full = [window(5, "f", space: Self.fullScreenSpace), window(6, "g", space: 4)]
-        let strip = compose(
-            snap, items: [item(["a"], windowID: 1)], fullScreen: full, statuses: ["f": live("sound", .keep)])
-        #expect(strip.smallItems == ["fullscreen:6"])
-        #expect(compose(snap, items: [item(["a"], windowID: 1)], fullScreen: full,
-                        statuses: ["f": live("idle", .normal)]).smallItems == ["fullscreen:5", "fullscreen:6"])
+        func strip(_ status: AppStatus) -> Strip {
+            compose(snap, items: [item(["a"], windowID: 1)], stamps: stamps("a"),
+                    settings: settings(large: 1, small: 0), fullScreen: full, statuses: ["f": status])
+        }
+        #expect(ids(strip(live("sound", .keep)).items) == ["fullscreen:5"])
+        #expect(ids(strip(live("idle", .normal)).items) == ["app:a"])
     }
 
     @Test func aSmallFullScreenItemPairsWithASmallItem() {
         let snap = snapshot(windows: (1...3).map { window(WindowID($0), ["a", "x", "b"][$0 - 1], space: Self.currentSpace) })
         let here = [item(["a"], windowID: 1), item(["x"], windowID: 2), item(["b"], windowID: 3)]
-        // x is large, a small, b hidden; b's full-screen window stays, small.
+        // x is large, a and b's full-screen window small, b hidden.
         let strip = compose(
-            snap, items: here, order: order("a", "x", "b"), stamps: stamps("x", "a", "b"),
-            settings: settings(large: 1, small: 1), fullScreen: [window(5, "b", space: Self.fullScreenSpace)])
+            snap, items: here, order: order("a", "x", "b"),
+            stamps: placed([("x", Self.currentSpace, 9), ("a", Self.currentSpace, 8), ("b", Self.fullScreenSpace, 7)]),
+            settings: settings(large: 1, small: 2), fullScreen: [window(5, "b", space: Self.fullScreenSpace)])
         #expect(ids(strip.items) == ["app:a", "fullscreen:5", "app:x"])
         #expect(strip.smallItems == ["app:a", "fullscreen:5"])
         #expect(strip.hidden == ["app:b"])

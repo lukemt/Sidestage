@@ -59,9 +59,17 @@ public enum StripComposer {
 
         // Rule 8: when an item was last used. A desktop's item by its use there; an item
         // standing for all desktops by its newest use anywhere.
+        var seenFullScreen = Set<WindowID>()
+        let fullScreen = fullScreenWindows.filter {
+            !$0.appID.isEmpty && !liveFullScreen.contains($0.id) && seenFullScreen.insert($0.id).inserted
+        }
+        // A full-screen window has its own stamp, at its own Space (rule 18).
+        let fullScreenPlaces = Set(fullScreen.map { PlacedKey(key: ItemKey($0.appID), space: $0.spaceID) })
         var newest: [ItemKey: UInt64] = [:]
         if !grouped {
-            for (placed, stamp) in stamps { newest[placed.key] = max(newest[placed.key] ?? 0, stamp) }
+            for (placed, stamp) in stamps where !fullScreenPlaces.contains(placed) {
+                newest[placed.key] = max(newest[placed.key] ?? 0, stamp)
+            }
         }
         func stamp(_ item: AppGroupItem) -> UInt64? {
             grouped ? stamps[PlacedKey(key: item.key, space: item.spaceID ?? here)] : newest[item.key]
@@ -72,29 +80,27 @@ public enum StripComposer {
         // large; a key pinned small is never hidden.
         let kept = Set(statuses.filter { $0.value.prominence >= .keep }.keys)
         let ranked = recencySorted(candidates, stamp: stamp, appFrontOrder: snapshot.appFrontOrder)
-        let entries = ranked.map { item -> Sizing.Entry in
+        var entries = ranked.map { item -> (entry: Sizing.Entry, stamp: UInt64?) in
             let pin = settings.pins[item.key]
             let large = item.isActive || pin == .large || item.appIDs.contains(where: kept.contains)
-            return Sizing.Entry(
+            let entry = Sizing.Entry(
                 id: StripItem.appGroup(item).id, floor: large ? .large : pin == .small ? .small : .hidden)
+            return (entry, stamp(item))
+        }
+        // Rule 18: a full-screen window is sized like an app of its own. It is in use while
+        // its Space is shown; one never used ranks last.
+        for window in fullScreen {
+            let used = stamps[PlacedKey(key: ItemKey(window.appID), space: window.spaceID)]
+            let large = (snapshot.currentSpaceIsFullScreen && window.spaceID == here) || kept.contains(window.appID)
+            let entry = Sizing.Entry(id: fullScreenItem(window).id, floor: large ? .large : .hidden)
+            let index = used.flatMap { used in entries.firstIndex { ($0.stamp ?? 0) < used } } ?? entries.count
+            entries.insert((entry, used), at: index)
         }
         let sizes = Sizing.sizes(
-            ranked: entries, largeCount: settings.effectiveLargeCount,
+            ranked: entries.map(\.entry), largeCount: settings.effectiveLargeCount,
             smallCount: settings.effectiveSmallCount)
-        var smallItems = Set(sizes.filter { $0.value == .small }.keys)
-        let hidden = entries.map(\.id).filter { sizes[$0] == .hidden }
-
-        // Rule 18: every full-screen window is an item of its own, large while its Space is
-        // shown or its app has a `keep` status, and small otherwise. It uses no place of the
-        // budget and is never hidden.
-        var seenFullScreen = Set<WindowID>()
-        let fullScreen = fullScreenWindows.filter {
-            !$0.appID.isEmpty && !liveFullScreen.contains($0.id) && seenFullScreen.insert($0.id).inserted
-        }
-        for window in fullScreen
-        where !(snapshot.currentSpaceIsFullScreen && window.spaceID == here) && !kept.contains(window.appID) {
-            smallItems.insert(fullScreenItem(window).id)
-        }
+        let smallItems = Set(sizes.filter { $0.value == .small }.keys)
+        let hidden = entries.map(\.entry.id).filter { sizes[$0] == .hidden }
 
         // Rule 9: the groups. One per desktop in the Space order of Mission Control, a
         // full-screen window at the place of its own Space; or one group for everything.
@@ -103,7 +109,7 @@ public enum StripComposer {
         for item in candidates where sizes[StripItem.appGroup(item).id] != .hidden {
             groups[grouped ? item.spaceID ?? here : here, default: []].append(.appGroup(item))
         }
-        for window in fullScreen {
+        for window in fullScreen where sizes[fullScreenItem(window).id] != .hidden {
             if grouped, groups[window.spaceID] == nil { fullScreenSpaces.insert(window.spaceID) }
             groups[grouped ? window.spaceID : here, default: []].append(.fullScreen(fullScreenItem(window)))
         }
