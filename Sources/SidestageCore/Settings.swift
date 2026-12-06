@@ -52,7 +52,7 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
     public var background: StripBackground
     /// Distance in points between the icon squares of neighbouring items (0 = touching).
     public var itemSpacing: Double
-    /// Height in points of the gap between sections (pinned Space groups, pinned / recent).
+    /// Height in points of the gap between sections (the live section and the desktop groups).
     public var sectionSpacing: Double
     /// Draw a thin line inside each section gap.
     public var showSectionDivider: Bool
@@ -68,7 +68,6 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
     /// The strip floats above app windows (on) or sits just above the desktop, beneath every
     /// window (off). Without Stage Manager windows would cover it otherwise.
     public var stripAboveWindows: Bool
-    public var launchAtLogin: Bool
     /// Rule 25: an app holding the microphone gets a `call` status.
     public var detectCalls: Bool
     /// Rule 25: an app playing sound gets a `sound` status.
@@ -123,7 +122,6 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         looseWindowsPosition: LooseWindowsPosition = .top,
         showFullScreenWindows: Bool = true,
         stripAboveWindows: Bool = true,
-        launchAtLogin: Bool = false,
         detectCalls: Bool = true,
         detectSound: Bool = true,
         callsAtTop: Bool = false,
@@ -151,7 +149,6 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         self.looseWindowsPosition = looseWindowsPosition
         self.showFullScreenWindows = showFullScreenWindows
         self.stripAboveWindows = stripAboveWindows
-        self.launchAtLogin = launchAtLogin
         self.detectCalls = detectCalls
         self.detectSound = detectSound
         self.callsAtTop = callsAtTop
@@ -205,7 +202,7 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
     private enum CodingKeys: String, CodingKey {
         case maxRecent, showOtherSpaces, multiWindowClick, iconSize, background,
             itemSpacing, sectionSpacing, showSectionDivider, otherSpaceOpacity, showSpaceNumbers,
-            showLooseWindows, looseWindowsPosition, showFullScreenWindows, stripAboveWindows, launchAtLogin,
+            showLooseWindows, looseWindowsPosition, showFullScreenWindows, stripAboveWindows,
             detectCalls, detectSound, callsAtTop, detectScreenSharing, micIgnoredApps, apiEnabled, apiPort, apiAllowedOrigins, pinnedRanks,
             shrinkIdlePins, idleRank, fullSizePins
     }
@@ -243,8 +240,6 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
             ?? d.showFullScreenWindows
         stripAboveWindows =
             (try? c.decodeIfPresent(Bool.self, forKey: .stripAboveWindows)) ?? d.stripAboveWindows
-        launchAtLogin =
-            (try? c.decodeIfPresent(Bool.self, forKey: .launchAtLogin)) ?? d.launchAtLogin
         detectCalls = (try? c.decodeIfPresent(Bool.self, forKey: .detectCalls)) ?? d.detectCalls
         detectSound = (try? c.decodeIfPresent(Bool.self, forKey: .detectSound)) ?? d.detectSound
         callsAtTop = (try? c.decodeIfPresent(Bool.self, forKey: .callsAtTop)) ?? d.callsAtTop
@@ -287,7 +282,6 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         try c.encode(looseWindowsPosition, forKey: .looseWindowsPosition)
         try c.encode(showFullScreenWindows, forKey: .showFullScreenWindows)
         try c.encode(stripAboveWindows, forKey: .stripAboveWindows)
-        try c.encode(launchAtLogin, forKey: .launchAtLogin)
         try c.encode(detectCalls, forKey: .detectCalls)
         try c.encode(detectSound, forKey: .detectSound)
         try c.encode(callsAtTop, forKey: .callsAtTop)

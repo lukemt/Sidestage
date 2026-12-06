@@ -928,7 +928,6 @@ import Testing
         ])
         #expect(strip.pinnedGroupStarts == [3])
         #expect(strip.unpinned == ["app:b@1", "app:c@1", "app:g@2", "app:f@2"])
-        #expect(strip.recent.isEmpty)
         #expect(strip.pinnedItems.map(\.id) == ["app:a@1", "app:a@2"])
     }
 

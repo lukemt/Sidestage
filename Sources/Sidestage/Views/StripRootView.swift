@@ -14,23 +14,21 @@ enum StripRow: Identifiable, Equatable {
     }
 
     /// Live section, gap, desktop groups (a gap before each further group; rules 9, 10a, 20).
-    /// `recent` is empty since every desktop group has its own recency tail. One flat list, so an item that changes section keeps its identity
-    /// and slides to its new place instead of fading out and in.
-    static func rows(live: [StripItemViewModel], pinned: [StripItemViewModel], recent: [StripItemViewModel]) -> [StripRow] {
+    /// One flat list, so an item that changes section keeps its identity and slides to its new
+    /// place instead of fading out and in.
+    static func rows(live: [StripItemViewModel], pinned: [StripItemViewModel]) -> [StripRow] {
         var rows: [StripRow] = live.map { .item($0) }
-        if !live.isEmpty && !(pinned.isEmpty && recent.isEmpty) { rows.append(.gap("gap.live")) }
+        if !live.isEmpty && !pinned.isEmpty { rows.append(.gap("gap.live")) }
         for item in pinned {
             if item.startsGroup { rows.append(.gap("gap." + item.id)) }
             rows.append(.item(item))
         }
-        if !pinned.isEmpty && !recent.isEmpty { rows.append(.gap("gap.recent")) }
-        rows += recent.map { .item($0) }
         return rows
     }
 }
 
-/// The strip: optional Accessibility warning, live section, pinned items (one group per Space),
-/// recent items, with a gap between sections.
+/// The strip: optional Accessibility warning, live section, then one group per desktop, with a
+/// gap between sections.
 /// Sized by its ideal height; the panel controller reads `fittingSize`.
 struct StripRootView: View {
     let state: StripViewState
@@ -56,11 +54,11 @@ struct StripRootView: View {
 
     /// Ids of the active items: changes here animate the highlight.
     private var activeKey: [String] {
-        (state.live + state.pinned + state.recent).filter { $0.isActive }.map(\.id)
+        (state.live + state.pinned).filter { $0.isActive }.map(\.id)
     }
 
     private var rows: [StripRow] {
-        StripRow.rows(live: state.live, pinned: state.pinned, recent: state.recent)
+        StripRow.rows(live: state.live, pinned: state.pinned)
     }
 
     /// The gap between two sections, with the optional thin line centred in it.

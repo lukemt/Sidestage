@@ -89,9 +89,4 @@ public struct SystemSnapshot: Sendable, Hashable, Codable {
         copy.windows.removeAll { $0.spaceKind == .fullscreen }
         return copy
     }
-
-    /// Index of `appID` in `appFrontOrder` (0 = frontmost), or nil if absent.
-    public func frontRank(of appID: AppID) -> Int? {
-        appFrontOrder.firstIndex(of: appID)
-    }
 }

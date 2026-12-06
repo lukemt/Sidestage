@@ -26,7 +26,6 @@ import Testing
         #expect(!s.showSpaceNumbers)
         #expect(s.showLooseWindows)
         #expect(s.looseWindowsPosition == .top)
-        #expect(!s.launchAtLogin)
         #expect(s.detectCalls)
         #expect(s.detectSound)
         #expect(!s.callsAtTop)
@@ -123,7 +122,7 @@ import Testing
     @Test func fullRoundTripAndOldKeysAreIgnored() throws {
         let original = SidestageSettings(
             maxRecent: 3, showOtherSpaces: false, multiWindowClick: .windowList,
-            iconSize: 40, background: .none, launchAtLogin: true,
+            iconSize: 40, background: .none,
             pinnedRanks: [PinnedRank(key: ItemKey("a"), rank: 1)])
         let data = try JSONEncoder().encode(original)
         #expect(try JSONDecoder().decode(SidestageSettings.self, from: data) == original)

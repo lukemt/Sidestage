@@ -78,8 +78,6 @@ public enum WorkspaceEvent: Sendable, Hashable {
     case applicationActivated(AppID)
     /// Windows were created, destroyed, moved, minimized or restored.
     case windowsChanged
-    /// Stage Manager reported a stage change (AX notification).
-    case stagesChanged
 }
 
 /// Source of workspace events (NSWorkspace notifications, AX observers).

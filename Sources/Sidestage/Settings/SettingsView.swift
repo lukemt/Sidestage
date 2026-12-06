@@ -198,7 +198,6 @@ struct SettingsView: View {
     private func applyLaunchAtLogin(_ enabled: Bool) {
         do {
             try LaunchAtLogin.setEnabled(enabled)
-            store.settings.launchAtLogin = LaunchAtLogin.isEnabled
             launchEnabled = LaunchAtLogin.isEnabled
             launchError = nil
         } catch {

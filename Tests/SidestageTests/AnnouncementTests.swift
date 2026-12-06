@@ -309,9 +309,8 @@ struct AnnouncementTests {
                 canMoveDown: false)
         }
         let live = [item("status:x", ["x"])]
-        let pinned = [item("app:a+b", ["a", "b"])]
-        let recent = [item("app:b", ["b"]), item("app:c", ["c"])]
-        let find = { AnnouncementPanelController.targetItemID(for: $0, live: live, pinned: pinned, recent: recent) }
+        let pinned = [item("app:a+b", ["a", "b"]), item("app:b", ["b"]), item("app:c", ["c"])]
+        let find = { AnnouncementPanelController.targetItemID(for: $0, live: live, pinned: pinned) }
         #expect(find("x") == "status:x")
         #expect(find("b") == "app:a+b")
         #expect(find("c") == "app:c")

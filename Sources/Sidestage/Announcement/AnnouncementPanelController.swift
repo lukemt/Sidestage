@@ -120,7 +120,7 @@ final class AnnouncementPanelController: AnnouncementPresenting {
                 guard let state, let panelController,
                       // On a full-screen Space the strip is not there (rule 13).
                       panelController.panel.isVisible, panelController.panel.isOnActiveSpace,
-                      let id = Self.targetItemID(for: app, live: state.live, pinned: state.pinned, recent: state.recent),
+                      let id = Self.targetItemID(for: app, live: state.live, pinned: state.pinned),
                       let frame = panelController.screenFrame(forItemID: id),
                       frame.width > 0, frame.height > 0
                 else { return nil }
@@ -262,14 +262,14 @@ final class AnnouncementPanelController: AnnouncementPresenting {
 
     // MARK: Pure pieces
 
-    /// The strip item an announcement for `app` flies to: the first item (live, pinned, recent)
+    /// The strip item an announcement for `app` flies to: the first item (live, then the desktop groups)
     /// holding the app, or its status item.
     nonisolated static func targetItemID(
-        for app: AppID, live: [StripItemViewModel], pinned: [StripItemViewModel], recent: [StripItemViewModel]
+        for app: AppID, live: [StripItemViewModel], pinned: [StripItemViewModel]
     ) -> String? {
         // An app can have an item on several desktops (rule 9): the live one, else the one on
         // the current desktop (no desktop badge), else the first.
-        let matches = (live + pinned + recent).filter { $0.key.appIDs.contains(app) || $0.id == "status:" + app }
+        let matches = (live + pinned).filter { $0.key.appIDs.contains(app) || $0.id == "status:" + app }
         return (matches.first { $0.isLive } ?? matches.first { $0.elsewhereBadge == nil } ?? matches.first)?.id
     }
 

@@ -156,7 +156,7 @@ public enum StripComposer {
         }
 
         var strip = Strip(
-            live: live, pinned: pinned, recent: [], pinnedGroupStarts: pinnedGroupStarts,
+            live: live, pinned: pinned, pinnedGroupStarts: pinnedGroupStarts,
             loose: loose, smallItems: smallItems, unpinned: unpinned)
         for index in strip.live.indices { strip.live[index] = counted(strip.live[index], snapshot) }
         for index in strip.pinned.indices { strip.pinned[index] = counted(strip.pinned[index], snapshot) }

@@ -88,11 +88,4 @@ enum AX {
     static func perform(_ element: AXUIElement, _ action: String) -> AXError {
         AXUIElementPerformAction(element, action as CFString)
     }
-
-    /// Action names the element supports.
-    static func actionNames(_ element: AXUIElement) -> [String] {
-        var names: CFArray?
-        guard AXUIElementCopyActionNames(element, &names) == .success else { return [] }
-        return names as? [String] ?? []
-    }
 }

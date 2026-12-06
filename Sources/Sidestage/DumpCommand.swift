@@ -15,7 +15,6 @@ enum DumpCommand {
     private struct StripReport: Encodable {
         var live: [LiveReport]
         var pinned: [AppGroupItem]
-        var recent: [AppGroupItem]
         var fullScreen: [FullScreenItem]
     }
 
@@ -66,7 +65,6 @@ enum DumpCommand {
                     LiveReport(id: $0.id, appGroup: $0.appGroup, fullScreen: $0.fullScreen, status: $0.statusItem)
                 },
                 pinned: output.strip.pinned.compactMap(\.appGroup),
-                recent: output.strip.recent.compactMap(\.appGroup),
                 fullScreen: output.strip.pinned.compactMap(\.fullScreen)))
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]

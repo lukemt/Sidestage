@@ -577,13 +577,8 @@ final class StripModel: StripActionHandler {
                 return nil
             }
         }
-        let recentGroups = strip.recent.compactMap { item in item.appGroup.map { (item.id, $0) } }
-        let recent = recentGroups.enumerated().map {
-            model($1.0, $1.1, pinned: false, index: $0, count: recentGroups.count)
-        }
         if state.live != live { state.live = live; changed = true }
         if state.pinned != pinned { state.pinned = pinned; changed = true }
-        if state.recent != recent { state.recent = recent; changed = true }
         if changed { onContentChange?() }
     }
 

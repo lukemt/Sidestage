@@ -302,7 +302,6 @@ public enum StripItem: Sendable, Hashable, Identifiable {
 /// - `pinned` holds the desktop groups: each group's pinned items, then its other items (ids in
 ///   `unpinned`), of which at most `max(0, settings.maxRecent)` have no `keep` (or higher)
 ///   status (rule 21).
-/// - `recent` is always empty (the separate recent part is retired, rule 10).
 /// - Full-screen window items (rule 18) are in `pinned` or `live` only, never in a group with
 ///   app items. Status items (rule 22) are in `live` only.
 public struct Strip: Sendable, Hashable {
@@ -311,8 +310,6 @@ public struct Strip: Sendable, Hashable {
     public var live: [StripItem]
     /// Rule 9: the desktop groups, one after the other.
     public var pinned: [StripItem]
-    /// Always empty: the recent part is retired (rule 10). Kept so the views stay simple.
-    public var recent: [StripItem]
     /// Rule 9: indices in `pinned` where the group of another Space begins. Ascending, never 0.
     /// Full-screen window items of neighbouring Spaces share one group.
     public var pinnedGroupStarts: [Int]
@@ -328,7 +325,7 @@ public struct Strip: Sendable, Hashable {
 
     public init(
         live: [StripItem] = [],
-        pinned: [StripItem] = [], recent: [StripItem] = [], pinnedGroupStarts: [Int] = [],
+        pinned: [StripItem] = [], pinnedGroupStarts: [Int] = [],
         loose: [LooseWindowItem] = [], smallItems: Set<String> = [], unpinned: Set<String> = []
     ) {
         self.unpinned = unpinned
@@ -336,7 +333,6 @@ public struct Strip: Sendable, Hashable {
         self.live = live
         self.loose = loose
         self.pinned = pinned
-        self.recent = recent
         self.pinnedGroupStarts = pinnedGroupStarts
     }
 
@@ -349,15 +345,15 @@ public struct Strip: Sendable, Hashable {
 
     public static let empty = Strip()
 
-    public var isEmpty: Bool { live.isEmpty && pinned.isEmpty && recent.isEmpty && loose.isEmpty }
+    public var isEmpty: Bool { live.isEmpty && pinned.isEmpty && loose.isEmpty }
 
     /// The pinned items of every desktop group (and full-screen items), in strip order.
     public var pinnedItems: [StripItem] { pinned.filter { !unpinned.contains($0.id) } }
     /// Every desktop group's recency tail (rule 10), in strip order.
     public var tailItems: [StripItem] { pinned.filter { unpinned.contains($0.id) } }
 
-    /// Live items, then pinned items, then recent items.
-    public var allItems: [StripItem] { live + pinned + recent }
+    /// Live items, then the desktop groups.
+    public var allItems: [StripItem] { live + pinned }
 }
 
 /// What a click on an item should do (rules 14-16). Executed by the system layer.

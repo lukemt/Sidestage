@@ -24,11 +24,10 @@ struct StripViewLayout {
     }
 
     private func state(iconSize: Double = 48, pinned: [StripItemViewModel] = [],
-                       recent: [StripItemViewModel] = [], warning: Bool = false) -> StripViewState {
+                       warning: Bool = false) -> StripViewState {
         let s = StripViewState()
         s.iconSize = iconSize
         s.pinned = pinned
-        s.recent = recent
         s.showsPermissionWarning = warning
         return s
     }
@@ -43,28 +42,21 @@ struct StripViewLayout {
 
     @Test(arguments: [32.0, 48.0, 64.0])
     func widthIsIconSizePlusSixteen(iconSize: Double) {
-        let s = state(iconSize: iconSize, recent: [item("a"), item("b")])
+        let s = state(iconSize: iconSize, pinned: [item("a"), item("b")])
         #expect(measure(s).width == CGFloat(iconSize) + 16)
     }
 
     @Test func heightGrowsWithItemCount() {
-        let one = measure(state(recent: [item("a")])).height
-        let three = measure(state(recent: [item("a"), item("b"), item("c")])).height
+        let one = measure(state(pinned: [item("a")])).height
+        let three = measure(state(pinned: [item("a"), item("b"), item("c")])).height
         #expect(three > one)
     }
 
     @Test func heightWithWarningExceedsHeightWithout() {
         let items = [item("a"), item("b")]
-        let without = measure(state(recent: items)).height
-        let with = measure(state(recent: items, warning: true)).height
+        let without = measure(state(pinned: items)).height
+        let with = measure(state(pinned: items, warning: true)).height
         #expect(with > without)
-    }
-
-    @Test func pinnedAndRecentDividerAddsHeight() {
-        let a = item("a"), b = item("b")
-        let separated = measure(state(pinned: [a], recent: [b])).height
-        let together = measure(state(recent: [a, b])).height
-        #expect(separated > together)
     }
 
     @Test func emptyStateDoesNotCrash() {
@@ -74,8 +66,8 @@ struct StripViewLayout {
     }
 
     @Test func multiAppAndMultiWindowItemsLayOut() {
-        let s = state(pinned: [item("p", pinned: true, active: true, multi: true, icons: 3)],
-                      recent: [item("r", multi: true, icons: 2), item("q", icons: 1)])
+        let s = state(pinned: [item("p", pinned: true, active: true, multi: true, icons: 3),
+                               item("r", multi: true, icons: 2), item("q", icons: 1)])
         let size = measure(s)
         #expect(size.width == CGFloat(48) + 16)
         #expect(size.height > 0)
@@ -83,9 +75,11 @@ struct StripViewLayout {
 
     @Test func sectionGapFollowsTheSetting() {
         let a = item("a"), b = item("b")
-        let together = measure(state(recent: [a, b])).height
+        var second = b
+        second.startsGroup = true
+        let together = measure(state(pinned: [a, b])).height
         func separated(_ gap: Double, line: Bool = false) -> CGFloat {
-            let s = state(pinned: [a], recent: [b])
+            let s = state(pinned: [a, second])
             s.sectionSpacing = gap
             s.showsSectionDivider = line
             return measure(s).height
@@ -109,8 +103,8 @@ struct StripViewLayout {
 
     @Test func hiddenStripIsOnlyItsHandle() {
         let items = [item("a"), item("b"), item("c")]
-        let shown = measure(state(recent: items))
-        let hidden = state(recent: items)
+        let shown = measure(state(pinned: items))
+        let hidden = state(pinned: items)
         hidden.isCollapsed = true
         let handle = measure(hidden)
         #expect(handle.height < shown.height)
@@ -119,30 +113,30 @@ struct StripViewLayout {
 
     @Test func iconGapFollowsTheSetting() {
         let items = [item("a"), item("b"), item("c")]
-        let base = state(recent: items)
+        let base = state(pinned: items)
         base.itemSpacing = 0
         let tight = measure(base).height
-        let wide = state(recent: items)
+        let wide = state(pinned: items)
         wide.itemSpacing = 10
         // Three cells grow by 8 each, plus three spacings of 2 (the hide handle is a row too).
         #expect(measure(wide).height == tight + 30)
-        let mid = state(recent: items)
+        let mid = state(pinned: items)
         mid.itemSpacing = 4
         #expect(measure(mid).height == tight + 12)
 
         // With touching icons the active item still has room for its highlight.
-        let active = state(recent: [item("a"), item("b", active: true), item("c")])
+        let active = state(pinned: [item("a"), item("b", active: true), item("c")])
         active.itemSpacing = 0
         #expect(measure(active).height == tight + 8)
         // At the default gap the active item changes nothing.
-        let activeWide = state(recent: [item("a"), item("b", active: true), item("c")])
+        let activeWide = state(pinned: [item("a"), item("b", active: true), item("c")])
         activeWide.itemSpacing = 10
         #expect(measure(activeWide).height == measure(wide).height)
     }
 
     @Test func looseItemsDoNotChangeTheStripSize() {
-        let plain = state(recent: [item("a"), item("b")])
-        let withLoose = state(recent: [item("a"), item("b")])
+        let plain = state(pinned: [item("a"), item("b")])
+        let withLoose = state(pinned: [item("a"), item("b")])
         withLoose.loose = [
             LooseItemViewModel(
                 id: "loose:x", icon: NSImage(size: NSSize(width: 48, height: 48)),
@@ -160,30 +154,32 @@ struct StripViewLayout {
     @Test func twoLayerPileLaysOut() {
         var two = item("a", multi: true)
         two.pileLayers = 2
-        #expect(measure(state(recent: [two])) == measure(state(recent: [item("a", multi: true)])))
+        #expect(measure(state(pinned: [two])) == measure(state(pinned: [item("a", multi: true)])))
     }
 
     @Test func liveItemAddsOneCellAndAGap() {
         let a = item("a"), b = item("b")
-        let together = state(recent: [a, b])
+        let together = state(pinned: [a, b])
         together.sectionSpacing = 10
-        let live = state(recent: [a])
+        let live = state(pinned: [a])
         live.live = [b]
         live.sectionSpacing = 10
         #expect(measure(live).height == measure(together).height + 10)
         // Only live items: no gap.
         let onlyLive = state()
         onlyLive.live = [b]
-        #expect(measure(onlyLive).height == measure(state(recent: [b])).height)
+        #expect(measure(onlyLive).height == measure(state(pinned: [b])).height)
         #expect(!onlyLive.stripIsEmpty)
     }
 
     @Test func rowsKeepItemIdentityAcrossSections() {
-        let a = item("a"), b = item("b"), c = item("c")
-        let before = StripRow.rows(live: [], pinned: [a], recent: [b, c]).map(\.id)
-        let after = StripRow.rows(live: [c], pinned: [a], recent: [b]).map(\.id)
-        #expect(before == ["app:a", "gap.recent", "app:b", "app:c"])
-        #expect(after == ["app:c", "gap.live", "app:a", "gap.recent", "app:b"])
+        let a = item("a"), c = item("c")
+        var b = item("b")
+        b.startsGroup = true
+        let before = StripRow.rows(live: [], pinned: [a, b, c]).map(\.id)
+        let after = StripRow.rows(live: [c], pinned: [a, b]).map(\.id)
+        #expect(before == ["app:a", "gap.app:b", "app:b", "app:c"])
+        #expect(after == ["app:c", "gap.live", "app:a", "gap.app:b", "app:b"])
     }
 
     @Test func statusLooksLayOutWithoutChangingTheSize() {
@@ -191,6 +187,6 @@ struct StripViewLayout {
         looked.looks = [StatusLook(badge: .symbol("mic.fill", .green), effect: .pulse)]
         var multi = item("m", icons: 2)
         multi.looks = [nil, StatusLook(badge: .count(3))]
-        #expect(measure(state(recent: [looked, multi])) == measure(state(recent: [item("a"), item("m", icons: 2)])))
+        #expect(measure(state(pinned: [looked, multi])) == measure(state(pinned: [item("a"), item("m", icons: 2)])))
     }
 }
