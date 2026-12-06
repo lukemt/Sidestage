@@ -286,7 +286,8 @@ public final class SystemWindowInventory: WindowInventoryProvider {
                         WindowInfo(
                             id: id, appID: app.appID, appName: app.name, spaceID: space.id,
                             spaceKind: .user, order: counter, isMinimized: minimized,
-                            spaceIndex: space.userIndex))
+                            spaceIndex: space.userIndex,
+                            followsActiveSpace: WindowFilter.followsActiveSpace(row)))
                     counter += 1
                 }
                 for id in visible {

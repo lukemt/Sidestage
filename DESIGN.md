@@ -35,6 +35,7 @@ Personal tool for macOS 26+, Apple Silicon. Private APIs allowed; no sandbox.
 | Sound of a browser's windows and web apps | Accessibility: the accessible title of a Chromium window (the `AXTitle` of a browser window, of the first group in a web app window) reads `<page title> - Audio playing - …` while its current tab plays | Spike S13 (`Sidestage --dump-ax`, which must be started with `open -n … --args` to have the Accessibility grant): Chrome plays all tabs and installed web apps through one audio service process, a child of Chrome, so CoreAudio names only `com.google.Chrome`; power assertions ("Playing audio") are Chrome's too. The accessible title followed playback in a Chrome window and in web app windows on another Space (reached by probing element ids). The `🔊` at the end of the visible title-bar text of a web app is no use: four paused YouTube windows still had it. The text is in Chrome's language; only English was seen. A paused full-screen web app window on another Space kept the mark for minutes. Not yet measured: a background tab (the title is the current tab's), Edge and Brave, a web app holding the microphone. |
 | Discord mute state | Discord's local RPC socket `$TMPDIR/discord-ipc-0` (…`-9`): frames of little-endian uint32 opcode and length, then JSON; op 0 handshake, op 1 commands and events, op 2 close, op 3 ping answered by op 4 pong | Spike S11 (`spikes/s11-discord`): the handshake needs the id of an application registered in the Discord developer portal (an unknown id is closed with 4000 "Invalid Client ID"). `AUTHORIZE` (scopes `rpc`, `identify`) shows an approval prompt in Discord once; its code is exchanged with the client secret for a token (redirect `http://localhost`), later logins use `AUTHENTICATE` with the cached token. Then `GET_VOICE_SETTINGS` gives `mute`/`deaf`, `GET_SELECTED_VOICE_CHANNEL` null when in no channel, and the events `VOICE_SETTINGS_UPDATE` (also while in no channel), `VOICE_CHANNEL_SELECT` (`channel_id` null on leave) and `VOICE_CONNECTION_STATUS` (`VOICE_CONNECTED` every 5 s while connected, `DISCONNECTED` on leave) arrive at once. |
 | Screen being recorded or shared | Window server: private `SLSIsScreenWatcherPresent()` (SkyLight), a plain yes or no | Spike S16 (`spikes/s16-share`), macOS 26.7.3: true within 0.25 s of a recording starting (`screencapture -V`, which records through ScreenCaptureKit) and false within 0.25 s of its end; two screenshots in between left it false. Nothing names the capturing app: no window-server notification of types 1–4000 fires (`SLSRegisterNotifyProc`, `SLSRegisterConnectionNotifyProc`), `SLSGetUserAccessibilityReportForPid` returns nil for every pid, `SLSharingSessionManager` lists no sessions, and Control Center's menu-bar item only gains the description "Screen Recording is in use". Not measured: call apps (Zoom, Teams, Discord), a browser sharing a single tab, apps that capture all the time. |
+| Windows that follow the desktop being shown | Window server tag bit 33 (`0x2_0000_0000`) | Spike S17 (`spikes/s17-follow`, `swiftc main.swift && ./main`), macOS 26.7: a window with `NSWindow.CollectionBehavior.moveToActiveSpace` has tags `200300482001`, the same window without it `200100482001`; `canJoinAllSpaces` sets `0x800` instead. Seen in use: WhatsApp's call window (`300000300482001`, its main window `300000100482001`) changed Space each time WhatsApp was activated on another desktop; Spotlight and Control Center carry the bit too. |
 
 Open: minimized-window tag (bit 60) untested; AX remote-token brute force for titles of
 windows never seen on the current Space (only if the cache proves too thin).
@@ -66,7 +67,9 @@ windows never seen on the current Space (only if the cache proves too thin).
    So two Chrome-only stages are one Chrome item; a Chrome+Outlook stage is a separate two-icon item.
 5. Icons inside an item are ordered by window recency (front-to-back order), most recent first.
 6. **Multi-window look** applies to an item when it has more than one stage. Several windows
-   of one app inside one stage are not "multi". In the one list for all desktops (rule 9) a
+   of one app inside one stage are not "multi": the stage shows them together. Without Stage
+   Manager (rule 3a) nothing does, so there an app with several windows on the desktop has the
+   look. In the one list for all desktops (rule 9) a
    single app's windows on other desktops count too: its item stands for all of them. With one
    group per desktop they do not: they have items of their own there.
 6a. The pile of the multi-window look has two layers when it stands for exactly two windows and
@@ -90,7 +93,9 @@ windows never seen on the current Space (only if the cache proves too thin).
    to bottom, full-screen Spaces at their own place). The order never depends on which Space is
    current, so the groups do not move on a Space switch. An app with windows on several
    desktops has an item on each of them (id `app:<key>@<space>`), standing for its windows
-   there. This wants "Automatically rearrange Spaces based on most recent use" turned off in
+   there. A window that macOS brings to the desktop being shown whenever its app is activated
+   (a call window) counts on the desktop of the app's other windows instead, so the app keeps
+   one item; it counts where it is only while the app has no other desktop window. This wants "Automatically rearrange Spaces based on most recent use" turned off in
    macOS, or the groups move with the Spaces.
    Either way every group is in the fixed order (rule 11).
 9a. **Large, small, hidden**. Of all items below the live section, counted over the whole

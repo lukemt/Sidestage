@@ -46,9 +46,12 @@ public enum ItemBuilder {
             // Rule 7: active iff some stage is active. Frontmost app is not consulted.
             let isActive = stageGroups.contains { $0.isActive }
 
-            // Rule 6: several stages, or a single-app item whose app has windows elsewhere.
+            // Rule 6: several stages, several windows of one app without Stage Manager, or a
+            // single-app item whose app has windows elsewhere.
             let hasMultiWindowLook: Bool
             if stageGroups.count > 1 {
+                hasMultiWindowLook = true
+            } else if !snapshot.stageManagerEnabled, appIDs.count == 1, stageGroups[0].windowIDs.count > 1 {
                 hasMultiWindowLook = true
             } else if appIDs.count == 1, let app = appIDs.first {
                 hasMultiWindowLook = snapshot.windows.contains {

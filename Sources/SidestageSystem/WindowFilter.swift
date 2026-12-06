@@ -14,6 +14,13 @@ enum WindowFilter {
     }
 
     private static let documentTag: UInt64 = 0x1
+    /// Set by `NSWindow.CollectionBehavior.moveToActiveSpace` (spike S17).
+    private static let moveToActiveSpaceTag: UInt64 = 0x2_0000_0000  // bit 33
+
+    /// macOS brings the window to the desktop being shown when its app is activated.
+    static func followsActiveSpace(_ row: WindowServerRow) -> Bool {
+        row.tags & moveToActiveSpaceTag != 0
+    }
 
     private static func isWindowAtNormalLevel(_ row: WindowServerRow) -> Bool {
         row.parentID == 0 && row.level == 0

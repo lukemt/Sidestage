@@ -37,7 +37,9 @@ public enum StripComposer {
             // there, so they give no multi-window look here (rule 6).
             for index in current.indices {
                 current[index].spaceID = here
-                if current[index].stages.count <= 1 { current[index].hasMultiWindowLook = false }
+                let windows = current[index].stages.reduce(0) { $0 + $1.windowIDs.count }
+                let piled = current[index].stages.count > 1 || (!snapshot.stageManagerEnabled && windows > 1)
+                if !piled { current[index].hasMultiWindowLook = false }
             }
         } else {
             // Rule 9: one item per key for all desktops together.

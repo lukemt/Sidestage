@@ -30,10 +30,12 @@ public struct StripEngine: Sendable, Hashable {
     /// While the user drags an item (rule 11a) `order` is the order as dragged so far, used in
     /// place of `settings.order` and not reported back, and `dragged` the id of that item.
     public mutating func update(
-        snapshot full: SystemSnapshot, settings: SidestageSettings,
+        snapshot given: SystemSnapshot, settings: SidestageSettings,
         statuses: [AppID: AppStatus] = [:],
         order dragOrder: [ItemKey]? = nil, dragged: String? = nil
     ) -> Output {
+        // Rule 9: with one group per desktop a window that follows the user has a home.
+        let full = settings.groupByDesktop ? given.homingFollowers() : given
         let stages = tracker.update(with: full)
         // Rule 18: full-screen windows that are items of their own are no app windows.
         let own = settings.showFullScreenWindows

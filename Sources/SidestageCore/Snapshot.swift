@@ -89,4 +89,29 @@ public struct SystemSnapshot: Sendable, Hashable, Codable {
         copy.windows.removeAll { $0.spaceKind == .fullscreen }
         return copy
     }
+
+    /// Rule 9, one group per desktop: a window that follows the desktop being shown
+    /// (`followsActiveSpace`) counts on the desktop of its app's other windows, behind them,
+    /// so the app does not get a second item wherever the user happens to be. Unchanged while
+    /// one of those windows shares its desktop, or when the app has no other desktop window.
+    public func homingFollowers() -> SystemSnapshot {
+        guard windows.contains(where: \.followsActiveSpace) else { return self }
+        var copy = self
+        for index in windows.indices where windows[index].followsActiveSpace && windows[index].spaceKind == .user {
+            let follower = windows[index]
+            let others = windows.filter {
+                $0.appID == follower.appID && !$0.followsActiveSpace && $0.spaceKind == .user
+            }
+            guard !others.contains(where: { $0.spaceID == follower.spaceID }),
+                  let home = others.min(by: {
+                      ($0.spaceIndex ?? Int.max, $0.spaceID, $0.order, $0.id)
+                          < ($1.spaceIndex ?? Int.max, $1.spaceID, $1.order, $1.id)
+                  })
+            else { continue }
+            copy.windows[index].spaceID = home.spaceID
+            copy.windows[index].spaceIndex = home.spaceIndex
+            copy.windows[index].order = (windows.filter { $0.spaceID == home.spaceID }.map(\.order).max() ?? 0) + 1
+        }
+        return copy
+    }
 }

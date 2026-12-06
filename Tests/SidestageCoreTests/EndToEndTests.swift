@@ -235,6 +235,59 @@ private func ids(_ section: [StripItem]) -> [String] { section.map(\.id) }
         #expect(ids(lifted.strip.items) == ["fullscreen:3", "app:" + chrome, "fullscreen:5", "app:" + notes, "fullscreen:4"])
     }
 
+    @Test func aWindowThatFollowsTheUserCountsOnItsAppsDesktop() {
+        var p = Pipeline()
+        p.settings.groupByDesktop = true
+        // Notes' main window is on desktop 2; its call window came along to desktop 1.
+        var call = win(3, notes, order: 0)
+        call.followsActiveSpace = true
+        var s = SystemSnapshot(
+            currentSpaceID: space,
+            windows: [win(1, chrome, order: 1), call, win(2, notes, order: 0, space: 2)],
+            activeStage: [3], spaceOrder: [1, 2])
+        var r = p.run(s)
+        #expect(ids(r.strip.items) == ["app:\(chrome)@1", "app:\(notes)@2"])
+        #expect(r.strip.items[1].appGroup?.elsewhereWindowIDs == [2, 3])
+
+        // On Notes' own desktop nothing is changed.
+        s.windows[1].spaceID = 2
+        s.windows[1].order = 1
+        s.currentSpaceID = 2
+        r = p.run(s)
+        #expect(ids(r.strip.items) == ["app:\(chrome)@1", "app:\(notes)@2"])
+
+        // Without another window it counts where it is; so it does in the one list.
+        s = SystemSnapshot(currentSpaceID: space, windows: [call], activeStage: [3], spaceOrder: [1, 2])
+        #expect(ids(p.run(s).strip.items) == ["app:\(notes)@1"])
+        p.settings.groupByDesktop = false
+        s.windows.append(win(2, notes, order: 0, space: 2))
+        let flat = p.engine.update(snapshot: s, settings: p.settings)
+        #expect(ids(flat.strip.items) == ["app:" + notes])
+        #expect(flat.itemSnapshot.window(3)?.spaceID == 1)
+    }
+
+    @Test func withoutStageManagerTwoWindowsOfAnAppAreAPile() {
+        var p = Pipeline()
+        var s = SystemSnapshot(
+            currentSpaceID: space,
+            windows: [win(1, notes, order: 0), win(2, notes, order: 1), win(3, chrome, order: 2)],
+            activeStage: [1], stageManagerEnabled: false)
+        for grouped in [false, true] {
+            p.settings.groupByDesktop = grouped
+            let o = p.engine.update(snapshot: s, settings: p.settings)
+            let item = o.strip.items.compactMap(\.appGroup).first { $0.key == ItemKey(notes) }!
+            #expect(item.hasMultiWindowLook)
+            #expect(item.multiWindowCount == 2)
+            #expect(ClickResolver.resolve(item, snapshot: o.itemSnapshot, mode: .automatic) == .nativeExpose(notes))
+            #expect(o.strip.items.compactMap(\.appGroup).first { $0.key == ItemKey(chrome) }?.hasMultiWindowLook == false)
+        }
+        // With Stage Manager the stage shows both windows together: no pile (rule 6).
+        s.stageManagerEnabled = true
+        s.activeStage = [1, 2]
+        let item = p.run(s).strip.items.compactMap(\.appGroup).first { $0.key == ItemKey(notes) }
+        #expect(item?.hasMultiWindowLook == false)
+    }
+
     @Test func fullScreenSpaceShowsTheSameStrip() {
         var p = Pipeline()
         p.settings.order = [ItemKey(chrome), ItemKey(xcode)]

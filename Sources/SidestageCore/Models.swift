@@ -38,6 +38,9 @@ public struct WindowInfo: Sendable, Hashable, Codable, Identifiable {
     public var spaceIndex: Int?
     /// Cached window title (AX), when known.
     public var title: String?
+    /// macOS brings the window to the desktop being shown whenever its app is activated (a
+    /// call window, `NSWindow.CollectionBehavior.moveToActiveSpace`).
+    public var followsActiveSpace = false
 
     public init(
         id: WindowID,
@@ -48,10 +51,12 @@ public struct WindowInfo: Sendable, Hashable, Codable, Identifiable {
         order: Int,
         isMinimized: Bool = false,
         spaceIndex: Int? = nil,
-        title: String? = nil
+        title: String? = nil,
+        followsActiveSpace: Bool = false
     ) {
         self.spaceIndex = spaceIndex
         self.title = title
+        self.followsActiveSpace = followsActiveSpace
         self.id = id
         self.appID = appID
         self.appName = appName
