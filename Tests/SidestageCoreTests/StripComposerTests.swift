@@ -690,6 +690,17 @@ import Testing
         #expect(strip.hidden == ["app:b"])
     }
 
+    /// A video playing in a full-screen window on another Space: the flag makes it large.
+    @Test func aFullScreenItemIsLargeWhileItsAppHasAKeepStatus() {
+        let snap = snapshot(windows: [window(1, "a", space: Self.currentSpace)])
+        let full = [window(5, "f", space: Self.fullScreenSpace), window(6, "g", space: 4)]
+        let strip = compose(
+            snap, items: [item(["a"], windowID: 1)], fullScreen: full, statuses: ["f": live("sound", .keep)])
+        #expect(strip.smallItems == ["fullscreen:6"])
+        #expect(compose(snap, items: [item(["a"], windowID: 1)], fullScreen: full,
+                        statuses: ["f": live("idle", .normal)]).smallItems == ["fullscreen:5", "fullscreen:6"])
+    }
+
     @Test func aSmallFullScreenItemPairsWithASmallItem() {
         let snap = snapshot(windows: (1...3).map { window(WindowID($0), ["a", "x", "b"][$0 - 1], space: Self.currentSpace) })
         let here = [item(["a"], windowID: 1), item(["x"], windowID: 2), item(["b"], windowID: 3)]

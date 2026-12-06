@@ -85,12 +85,14 @@ public enum StripComposer {
         let hidden = entries.map(\.id).filter { sizes[$0] == .hidden }
 
         // Rule 18: every full-screen window is an item of its own, large while its Space is
-        // shown and small otherwise. It uses no place of the budget and is never hidden.
+        // shown or its app has a `keep` status, and small otherwise. It uses no place of the
+        // budget and is never hidden.
         var seenFullScreen = Set<WindowID>()
         let fullScreen = fullScreenWindows.filter {
             !$0.appID.isEmpty && !liveFullScreen.contains($0.id) && seenFullScreen.insert($0.id).inserted
         }
-        for window in fullScreen where !(snapshot.currentSpaceIsFullScreen && window.spaceID == here) {
+        for window in fullScreen
+        where !(snapshot.currentSpaceIsFullScreen && window.spaceID == here) && !kept.contains(window.appID) {
             smallItems.insert(fullScreenItem(window).id)
         }
 

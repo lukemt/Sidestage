@@ -167,7 +167,7 @@ windows never seen on the current Space (only if the cache proves too thin).
     In the one list it stands directly after the item of its app, or where that item would be.
     With groups it stands at the place of its Space in the Mission Control order (rule 9);
     full-screen windows next to each other form one group. It is large while its Space is the
-    current one and small otherwise, is never hidden, uses no place of rule 9a and cannot be
+    current one or its app has a `keep` status (rule 21), and small otherwise, is never hidden, uses no place of rule 9a and cannot be
     pinned or dragged. A click goes to the window. Off: a full-screen window is a window on another Space
     like any other (rules 6, 12, 15).
 
