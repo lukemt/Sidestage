@@ -2,7 +2,7 @@ import AppKit
 import Observation
 import SidestageCore
 
-/// Persisted user settings (DESIGN.md "Settings"). Owns the pinned order through `RankStore`.
+/// Persisted user settings (DESIGN.md "Settings"), the fixed order and the pins among them.
 @MainActor
 @Observable
 final class SettingsStore {
@@ -73,60 +73,11 @@ final class SettingsStore {
         settings.pins[key] = level
     }
 
+    /// The pinned keys in the order of the strip (keys without a place last, by key).
     var pinnedKeys: [ItemKey] {
-        RankStore(ranks: settings.pinnedRanks).orderedKeys
-    }
-
-    func isPinned(_ key: ItemKey) -> Bool {
-        RankStore(ranks: settings.pinnedRanks).contains(key)
-    }
-
-    func pin(_ key: ItemKey) {
-        var store = RankStore(ranks: settings.pinnedRanks)
-        guard !store.contains(key) else { return }
-        store.pin(key)
-        settings.pinnedRanks = store.ranks
-    }
-
-    func unpin(_ key: ItemKey) {
-        var store = RankStore(ranks: settings.pinnedRanks)
-        guard store.contains(key) else { return }
-        store.unpin(key)
-        settings.pinnedRanks = store.ranks
-        settings.fullSizePins.removeAll { $0 == key }
-    }
-
-    /// Rule 9a: the pinned item never shrinks.
-    func keepsFullSize(_ key: ItemKey) -> Bool {
-        settings.fullSizePins.contains(key)
-    }
-
-    func toggleFullSize(_ key: ItemKey) {
-        if keepsFullSize(key) {
-            settings.fullSizePins.removeAll { $0 == key }
-        } else {
-            settings.fullSizePins.append(key)
-        }
-    }
-
-    func movePinned(_ key: ItemKey, before target: ItemKey) {
-        movePinned(key, relativeTo: target, offset: 0)
-    }
-
-    func movePinned(_ key: ItemKey, after target: ItemKey) {
-        movePinned(key, relativeTo: target, offset: 1)
-    }
-
-    /// Moves a pinned key so that it sits `offset` places after the index of `target` in the
-    /// order without `key` (offset 0 = before target, 1 = after target).
-    private func movePinned(_ key: ItemKey, relativeTo target: ItemKey, offset: Int) {
-        guard key != target else { return }
-        var store = RankStore(ranks: settings.pinnedRanks)
-        guard store.contains(key), store.contains(target) else { return }
-        let list = store.orderedKeys.filter { $0 != key }
-        guard let targetIndex = list.firstIndex(of: target) else { return }
-        store.move(key, to: targetIndex + offset)
-        settings.pinnedRanks = store.ranks
+        var place: [ItemKey: Int] = [:]
+        for (index, key) in settings.order.enumerated() where place[key] == nil { place[key] = index }
+        return settings.pins.keys.sorted { (place[$0] ?? Int.max, $0) < (place[$1] ?? Int.max, $1) }
     }
 
     // MARK: - Persistence

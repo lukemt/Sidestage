@@ -14,8 +14,8 @@ import Testing
     /// What a first launch without a settings file shows.
     @Test func defaultValues() throws {
         let s = try decode("{}")
-        #expect(s.maxRecent == 2)
-        #expect(s.showOtherSpaces)
+        #expect(!s.groupByDesktop)
+        #expect(s.largeCount == 6 && s.smallCount == 6)
         #expect(s.multiWindowClick == .automatic)
         #expect(s.iconSize == 48)
         #expect(s.background == .glass)
@@ -34,8 +34,7 @@ import Testing
         #expect(s.apiEnabled)
         #expect(s.apiPort == 47600)
         #expect(s.apiAllowedOrigins.isEmpty)
-        #expect(s.pinnedRanks.isEmpty)
-        #expect(s.shrinkIdlePins)
+        #expect(s.order.isEmpty && s.pins.isEmpty)
     }
 
     @Test func statusSettingsRoundTripClampAndFallBack() throws {
@@ -52,11 +51,11 @@ import Testing
         s.apiPort = 1024
         #expect(s.effectiveAPIPort == 1024)
         // Settings written before these fields existed.
-        let old = try decode(#"{"maxRecent":5,"showLooseWindows":false}"#)
+        let old = try decode(#"{"largeCount":5,"showLooseWindows":false}"#)
         #expect(old.detectSound)
         #expect(!old.callsAtTop)
         #expect(old.detectScreenSharing)
-        #expect(old.maxRecent == 5 && old.detectCalls && old.apiEnabled && old.apiPort == 47600)
+        #expect(old.largeCount == 5 && old.detectCalls && old.apiEnabled && old.apiPort == 47600)
         #expect(old.micIgnoredApps.isEmpty && old.apiAllowedOrigins.isEmpty)
         let bad = try decode(#"{"apiPort":"high","micIgnoredApps":"Discord","detectCalls":1,"apiAllowedOrigins":[3]}"#)
         #expect(bad.apiPort == 47600 && bad.micIgnoredApps.isEmpty)
@@ -65,19 +64,20 @@ import Testing
 
 
     @Test func malformedFieldFallsBack() throws {
-        let s = try decode(#"{"maxRecent":"many","iconSize":64}"#)
-        #expect(s.maxRecent == SidestageSettings.defaultMaxRecent)
+        let s = try decode(#"{"largeCount":"many","iconSize":64}"#)
+        #expect(s.largeCount == SidestageSettings.defaultLargeCount)
         #expect(s.iconSize == 64)
     }
 
-    @Test func malformedPinEntryOnlyLosesThatEntry() throws {
+    @Test func malformedOldPinEntryOnlyLosesThatEntry() throws {
         let s = try decode(#"{"pinnedRanks":[{"key":"a","rank":1},{"key":"b"},{"key":"c","rank":2}]}"#)
-        #expect(s.pinnedRanks.map(\.key) == [ItemKey("a"), ItemKey("c")])
+        #expect(s.order == [ItemKey("a"), ItemKey("c")])
+        #expect(s.pins == [ItemKey("a"): .small, ItemKey("c"): .small])
     }
 
-    @Test func pinnedRanksAreNormalizedOnDecode() throws {
+    @Test func oldPinnedKeysAreNormalizedOnDecode() throws {
         let s = try decode(#"{"pinnedRanks":[{"key":"b+a","rank":1},{"key":"a+b","rank":2},{"key":"z","rank":0.5}]}"#)
-        #expect(s.pinnedRanks.map(\.key) == [ItemKey("z"), ItemKey(appIDs: ["a", "b"])])
+        #expect(s.order == [ItemKey("z"), ItemKey(appIDs: ["a", "b"])])
     }
 
 
@@ -113,22 +113,22 @@ import Testing
     }
 
     @Test func unknownEnumFallsBackOnlyForThatField() throws {
-        let s = try decode(#"{"multiWindowClick":"nope","maxRecent":9,"background":"plain"}"#)
+        let s = try decode(#"{"multiWindowClick":"nope","largeCount":9,"background":"plain"}"#)
         #expect(s.multiWindowClick == .automatic)
-        #expect(s.maxRecent == 9)
+        #expect(s.largeCount == 9)
         #expect(s.background == .plain)
     }
 
     @Test func fullRoundTripAndOldKeysAreIgnored() throws {
         let original = SidestageSettings(
-            maxRecent: 3, showOtherSpaces: false, multiWindowClick: .windowList,
-            iconSize: 40, background: .none,
-            pinnedRanks: [PinnedRank(key: ItemKey("a"), rank: 1)])
+            multiWindowClick: .windowList, iconSize: 40, background: .none,
+            groupByDesktop: true, largeCount: 3, order: [ItemKey("a")], pins: [ItemKey("a"): .large])
         let data = try JSONEncoder().encode(original)
         #expect(try JSONDecoder().decode(SidestageSettings.self, from: data) == original)
         // Settings written by earlier versions still load.
-        let old = try decode(#"{"pinnedFilter":"allSpaces","pileMaxIcons":2,"maxRecent":7}"#)
-        #expect(old.maxRecent == 7 && old.showOtherSpaces)
+        let old = try decode(
+            #"{"pinnedFilter":"allSpaces","pileMaxIcons":2,"maxRecent":7,"shrinkIdlePins":true,"idleRank":4}"#)
+        #expect(old == SidestageSettings.default)
     }
 
     @Test func sectionGapSettingsRoundTripAndClamp() throws {
@@ -188,20 +188,6 @@ import Testing
         #expect(try JSONDecoder().decode(SidestageSettings.self, from: data) == s)
         let bad = try decode(#"{"looseWindowsPosition":"left","showLooseWindows":false}"#)
         #expect(bad.looseWindowsPosition == .top && !bad.showLooseWindows)
-    }
-
-    @Test func idlePinSettingsRoundTripAndClamp() throws {
-        let d = SidestageSettings.default
-        #expect(d.shrinkIdlePins && d.idleRank == 5 && d.fullSizePins.isEmpty)
-        var s = SidestageSettings(
-            shrinkIdlePins: true, idleRank: 7, fullSizePins: [ItemKey(appIDs: ["b", "a"])])
-        let data = try JSONEncoder().encode(s)
-        #expect(try JSONDecoder().decode(SidestageSettings.self, from: data) == s)
-        s.idleRank = 99
-        #expect(s.effectiveIdleRank == 20)
-        s.idleRank = 0
-        #expect(s.effectiveIdleRank == 2)
-        #expect(try decode(#"{"idleRank":"x","shrinkIdlePins":true}"#).idleRank == 5)
     }
 
     // MARK: Fixed order (rule 11) and its migration

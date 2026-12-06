@@ -75,8 +75,10 @@ import Testing
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         settings = SettingsStore(fileURL: dir.appendingPathComponent("settings.json"))
         settings.settings.multiWindowClick = mode
-        // Not the defaults: three recent items and calls at the top, as these tests were written for.
-        settings.settings.maxRecent = 3
+        // Not the defaults: one group per desktop, room for every item and calls at the top, as
+        // these tests were written for.
+        settings.settings.groupByDesktop = true
+        settings.settings.largeCount = 20
         settings.settings.callsAtTop = true
         let services = StripServices(
             inventory: inventory, stageReader: reader, frontOrder: front,
@@ -179,26 +181,91 @@ struct StripModelTests {
         rig.model.stop()
     }
 
-    @Test func pinAndReorder() {
+    @Test func pinLevelsFromTheMenu() {
         let rig = Rig()
         rig.twoStages()
         rig.model.refresh()
-        rig.model.togglePin(itemID: "app:A@1")
-        #expect(rig.settings.pinnedKeys == [ItemKey("A")])
+        rig.model.setPin(itemID: "app:A@1", level: .small)
+        #expect(rig.settings.settings.pins == [ItemKey("A"): .small])
         rig.model.refresh(force: true)
-        // A pinned, B in the desktop's recency tail below it.
+        // A pin changes nothing about the places.
         #expect(rig.model.state.pinned.map(\.key) == [ItemKey("A"), ItemKey("B")])
-        #expect(rig.model.state.pinned.map(\.isPinned) == [true, false])
-        #expect(rig.model.state.pinned.map(\.startsTail) == [false, true])
-        #expect(rig.model.state.pinned.allSatisfy { !$0.canMoveUp && !$0.canMoveDown })
-        rig.model.togglePin(itemID: "app:B@1")
+        #expect(rig.model.state.pinned.map(\.pin) == [.small, nil])
+        rig.model.setPin(itemID: "app:A@1", level: .large)
+        rig.model.setPin(itemID: "app:B@1", level: .small)
         rig.model.refresh(force: true)
-        #expect(rig.settings.pinnedKeys == [ItemKey("A"), ItemKey("B")])
-        rig.model.moveUp(itemID: "app:B@1")
-        #expect(rig.settings.pinnedKeys == [ItemKey("B"), ItemKey("A")])
-        rig.model.refresh(force: true)
-        rig.model.moveDown(itemID: "app:B@1")
-        #expect(rig.settings.pinnedKeys == [ItemKey("A"), ItemKey("B")])
+        #expect(rig.model.state.pinned.map(\.pin) == [.large, .small])
+        rig.model.setPin(itemID: "app:A@1", level: nil)
+        #expect(rig.settings.settings.pins == [ItemKey("B"): .small])
+        // An id that is no app item of the strip does nothing.
+        rig.model.setPin(itemID: "app:Z@1", level: .large)
+        #expect(rig.settings.settings.pins == [ItemKey("B"): .small])
+        rig.model.stop()
+    }
+
+    @Test func newKeysAreSavedWithoutASettingsChange() {
+        let rig = Rig()
+        var settingsChanges = 0
+        rig.settings.addObserver { _ in settingsChanges += 1 }
+        rig.twoStages()
+        rig.front.order = ["B", "A"]
+        rig.model.refresh()
+        // Rule 11: the frontmost app first; from then on the places are fixed.
+        #expect(rig.settings.settings.order == [ItemKey("B"), ItemKey("A")])
+        #expect(settingsChanges == 0)
+        #expect(rig.model.state.pinned.map(\.id) == ["app:B@1", "app:A@1"])
+        rig.front.order = ["A", "B"]
+        rig.inventory.windows.append(rig.win(3, "C", order: 2))
+        rig.reader.parked = [[2], [3]]
+        rig.model.refresh()
+        #expect(rig.settings.settings.order == [ItemKey("B"), ItemKey("A"), ItemKey("C")])
+        #expect(rig.model.state.pinned.map(\.id) == ["app:B@1", "app:A@1", "app:C@1"])
+        #expect(settingsChanges == 0)
+        rig.model.stop()
+    }
+
+    @Test func sizesFollowRecencyAndPlacesStay() {
+        let rig = Rig()
+        rig.settings.settings.largeCount = 1
+        rig.settings.settings.smallCount = 1
+        rig.inventory.windows = [rig.win(1, "A", order: 0), rig.win(2, "B", order: 1), rig.win(3, "C", order: 2)]
+        rig.reader.active = [1]
+        rig.reader.parked = [[2], [3]]
+        rig.front.order = ["A", "B", "C"]
+        rig.model.refresh()
+        // A is active: large. B is the next in front: small. C has no place.
+        #expect(rig.model.state.pinned.map(\.id) == ["app:A@1", "app:B@1"])
+        #expect(rig.model.state.pinned.map(\.isSmall) == [false, true])
+        // C becomes active: it appears at its place, A is the next most recent.
+        rig.reader.active = [3]
+        rig.reader.parked = [[1], [2]]
+        rig.model.refresh()
+        #expect(rig.model.state.pinned.map(\.id) == ["app:A@1", "app:C@1"])
+        #expect(rig.model.state.pinned.map(\.isSmall) == [true, false])
+        rig.model.stop()
+    }
+
+    @Test func flatModeShowsOneItemPerApp() async {
+        let rig = Rig()
+        rig.settings.settings.groupByDesktop = false
+        rig.twoStages()
+        rig.inventory.windows += [
+            rig.win(5, "A", order: 0, space: 2), rig.win(6, "C", order: 1, space: 2),
+            rig.win(7, "D", order: 0, space: 2), rig.win(8, "D", order: 0, space: 3),
+        ]
+        rig.front.order = ["A", "B", "C", "D"]
+        rig.model.refresh()
+        let all = rig.model.state.pinned
+        #expect(all.map(\.id) == ["app:A", "app:B", "app:C", "app:D"])
+        #expect(all.allSatisfy { !$0.startsGroup })
+        // A has a stage here and a window elsewhere: one item, a pile.
+        #expect(all.map(\.hasMultiWindowLook) == [true, false, false, true])
+        // Items without a stage here show where they are: one desktop, or several.
+        #expect(all[0].elsewhereBadge == nil && all[1].elsewhereBadge == nil)
+        #expect(all[2].elsewhereBadge != nil && all[3].elsewhereBadge == "↗")
+        rig.model.click(itemID: "app:C", anchor: .zero)
+        await rig.model.lastActionTask?.value
+        #expect(rig.activator.activated.map(\.0) == [6])
         rig.model.stop()
     }
 
@@ -287,7 +354,6 @@ struct StripModelTests {
 
     @Test func spaceSwitchShowsRememberedStagesNotTheAnimationBlob() async throws {
         let rig = Rig()
-        rig.settings.settings.showOtherSpaces = false
         // Space 2 holds a mixed stage [3,4] and a single stage [5]; Space 1 holds [1].
         let windows = [
             rig.win(1, "A", order: 0, space: 1),
@@ -303,7 +369,9 @@ struct StripModelTests {
         rig.reader.active = [1]
         rig.reader.parked = []
         rig.model.refresh()
-        #expect(rig.model.state.pinned.map(\.key.rawValue) == ["A"])
+        /// The items with a stage on the current Space.
+        let here = { rig.model.state.pinned.filter { $0.elsewhereBadge == nil }.map(\.key.rawValue).sorted() }
+        #expect(here() == ["A"])
 
         // Back to Space 2 while Stage Manager animates: no parked stages, everything on screen.
         rig.inventory.space = SpaceInfo(id: 2, kind: .user)
@@ -311,10 +379,10 @@ struct StripModelTests {
         rig.reader.parked = []
         rig.events.handler?(.activeSpaceChanged)
         let remembered = ["C+D", "E"]
-        #expect(rig.model.state.pinned.map(\.key.rawValue).sorted() == remembered)
+        #expect(here() == remembered)
         #expect(rig.model.state.pinned.first { $0.isActive }?.key.rawValue == "C+D")
         try await Task.sleep(for: .milliseconds(500))
-        #expect(rig.model.state.pinned.map(\.key.rawValue).sorted() == remembered)
+        #expect(here() == remembered)
 
         // The animation ends with stage [5] active: the real reading replaces the remembered one.
         rig.reader.active = [5]
@@ -327,7 +395,6 @@ struct StripModelTests {
 
     @Test func withoutStageManagerEachAppIsAnItemAtOnce() async throws {
         let rig = Rig()
-        rig.settings.settings.showOtherSpaces = false
         // Stage Manager on: stage A+B active, A's second window and C parked.
         rig.inventory.windows = [
             rig.win(1, "A", order: 0), rig.win(2, "B", order: 1),
@@ -336,7 +403,8 @@ struct StripModelTests {
         rig.reader.active = [1, 2]
         rig.reader.parked = [[3], [4]]
         rig.model.start()
-        let keys = { rig.model.state.pinned.map(\.key.rawValue).sorted() }
+        /// The items with a stage on the current Space.
+        let keys = { rig.model.state.pinned.filter { $0.elsewhereBadge == nil }.map(\.key.rawValue).sorted() }
         #expect(keys() == ["A", "A+B", "C"])
 
         // Off: no parked stages read, every app one item, the frontmost app's item active —
@@ -413,7 +481,7 @@ struct StripModelTests {
         #expect(snap.axStages.isEmpty)
     }
 
-    @Test func pinnedItemsAreGroupedBySpaceAndMoveWithinTheirGroup() {
+    @Test func eachDesktopGroupIsInTheStoredOrder() {
         let rig = Rig()
         rig.inventory.windows = [
             rig.win(1, "A", order: 0, space: 1), rig.win(2, "B", order: 1, space: 1),
@@ -422,30 +490,13 @@ struct StripModelTests {
         rig.inventory.space = SpaceInfo(id: 1, kind: .user)
         rig.reader.active = [1]
         rig.reader.parked = [[2]]
+        rig.settings.saveOrder(["D", "B", "C", "A"].map { ItemKey($0) })
         rig.model.refresh()
-        for id in ["app:C@2", "app:A@1", "app:D@2", "app:B@1"] {
-            rig.model.togglePin(itemID: id)
-            rig.model.refresh(force: true)
-        }
-        #expect(rig.settings.pinnedKeys.map(\.rawValue) == ["C", "A", "D", "B"])
-        let pinned = rig.model.state.pinned
-        #expect(pinned.map(\.key.rawValue) == ["A", "B", "C", "D"])
-        #expect(pinned.map(\.startsGroup) == [false, false, true, false])
-        #expect(pinned.map(\.canMoveUp) == [false, true, false, true])
-        #expect(pinned.map(\.canMoveDown) == [true, false, true, false])
-
-        // Across a group border nothing moves.
-        rig.model.moveUp(itemID: "app:C@2")
-        rig.model.moveDown(itemID: "app:B@1")
-        #expect(rig.settings.pinnedKeys.map(\.rawValue) == ["C", "A", "D", "B"])
-
-        rig.model.moveUp(itemID: "app:D@2")
-        rig.model.refresh(force: true)
-        #expect(rig.model.state.pinned.map(\.key.rawValue) == ["A", "B", "D", "C"])
-        rig.model.moveDown(itemID: "app:A@1")
-        rig.model.refresh(force: true)
-        #expect(rig.model.state.pinned.map(\.key.rawValue) == ["B", "A", "D", "C"])
-        #expect(rig.model.state.pinned.map(\.startsGroup) == [false, false, true, false])
+        let shown = rig.model.state.pinned
+        #expect(shown.map(\.id) == ["app:B@1", "app:A@1", "app:D@2", "app:C@2"])
+        #expect(shown.map(\.startsGroup) == [false, false, true, false])
+        // Nothing new: the stored order is left alone.
+        #expect(rig.settings.settings.order.map(\.rawValue) == ["D", "B", "C", "A"])
         rig.model.stop()
     }
 
@@ -541,24 +592,25 @@ struct StripModelTests {
         ]
         rig.inventory.order = [1, 5, 2]
         rig.model.refresh()
-        for id in ["app:A@1", "app:C@2"] {
-            rig.model.togglePin(itemID: id)
-            rig.model.refresh(force: true)
-        }
         let pinned = rig.model.state.pinned
-        // Desktop 1: pinned A, then B in its recency tail; A full screen; desktop 2: pinned C.
+        // Desktop 1: A and B; A full screen; desktop 2: C.
         #expect(pinned.map(\.id) == ["app:A@1", "app:B@1", "fullscreen:9", "app:C@2"])
         #expect(pinned.map(\.startsGroup) == [false, false, true, true])
-        #expect(pinned.map(\.isPinned) == [true, false, false, true])
         #expect(pinned.map(\.fullScreenTitle) == [nil, nil, "Film", nil])
         #expect(pinned.map(\.hasMultiWindowLook) == [false, false, false, false])
-        #expect(pinned.allSatisfy { !$0.canMoveUp && !$0.canMoveDown })
+        // Its Space is not shown: small (rule 18).
+        #expect(pinned.map(\.isSmall) == [false, false, true, false])
 
-        // It cannot be pinned or moved, and does not disturb moving its neighbours.
-        rig.model.togglePin(itemID: "fullscreen:9")
-        rig.model.moveDown(itemID: "app:A@1")
-        rig.model.moveUp(itemID: "app:C@2")
-        #expect(rig.settings.pinnedKeys.map(\.rawValue) == ["A", "C"])
+        // It cannot be pinned.
+        rig.model.setPin(itemID: "fullscreen:9", level: .large)
+        #expect(rig.settings.settings.pins.isEmpty)
+
+        // One list for all desktops: directly after its app.
+        rig.settings.settings.groupByDesktop = false
+        rig.model.refresh(force: true)
+        #expect(rig.model.state.pinned.map(\.id) == ["app:A", "fullscreen:9", "app:B", "app:C"])
+        rig.settings.settings.groupByDesktop = true
+        rig.model.refresh(force: true)
 
         rig.model.click(itemID: "fullscreen:9", anchor: .zero)
         await rig.model.lastActionTask?.value
@@ -604,8 +656,8 @@ struct StripModelTests {
         #expect(rig.model.state.live.first?.isLive == true)
         #expect(rig.model.state.pinned.map(\.id) == ["app:A@1"])
         // Cannot be pinned while live.
-        rig.model.togglePin(itemID: "app:B@1")
-        #expect(rig.settings.pinnedKeys.isEmpty)
+        rig.model.setPin(itemID: "app:B@1", level: .small)
+        #expect(rig.settings.settings.pins.isEmpty)
         rig.model.statusCenter.clear(app: "B", source: .mic)
         #expect(rig.model.state.live.isEmpty)
         #expect(rig.model.state.pinned.map(\.id) == ["app:A@1", "app:B@1"])

@@ -305,8 +305,7 @@ struct AnnouncementTests {
         func item(_ id: String, _ apps: [AppID]) -> StripItemViewModel {
             StripItemViewModel(
                 id: id, key: ItemKey(appIDs: apps), icons: [NSImage()], appNames: apps,
-                isActive: false, hasMultiWindowLook: false, isPinned: false, canMoveUp: false,
-                canMoveDown: false)
+                isActive: false, hasMultiWindowLook: false)
         }
         let live = [item("status:x", ["x"])]
         let pinned = [item("app:a+b", ["a", "b"]), item("app:b", ["b"]), item("app:c", ["c"])]

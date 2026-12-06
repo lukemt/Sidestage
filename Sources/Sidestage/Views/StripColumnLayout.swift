@@ -5,8 +5,7 @@ struct SmallCell: LayoutValueKey {
     static let defaultValue = false
 }
 
-/// Marks a row that begins a new run of small items (a desktop group's recency tail): it never
-/// shares a line with the row before it.
+/// Marks the first row of a group: a small one never shares a line with the row before it.
 struct SmallRunStart: LayoutValueKey {
     static let defaultValue = false
 }

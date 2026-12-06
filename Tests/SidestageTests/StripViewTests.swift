@@ -17,9 +17,7 @@ struct StripViewLayout {
             appNames: (0..<icons).map { "App \($0)" },
             isActive: active,
             hasMultiWindowLook: multi,
-            isPinned: pinned,
-            canMoveUp: false,
-            canMoveDown: false
+            pin: pinned ? .small : nil
         )
     }
 

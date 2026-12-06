@@ -15,11 +15,22 @@ struct SettingsView: View {
         Form {
             Section {
                 Stepper(
-                    "Recent items per desktop: \(store.settings.maxRecent)",
-                    value: $store.settings.maxRecent,
-                    in: 0...20
+                    "Large items: \(store.settings.effectiveLargeCount)",
+                    value: $store.settings.largeCount,
+                    in: SidestageSettings.largeCountRange
                 )
-                Toggle("Show apps from other Spaces", isOn: $store.settings.showOtherSpaces)
+                Stepper(
+                    "Small items: \(store.settings.effectiveSmallCount)",
+                    value: $store.settings.smallCount,
+                    in: SidestageSettings.smallCountRange
+                )
+                Text("The items used most recently are large, the next ones small; the rest are hidden until they are used again. Every item keeps its place.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Toggle("Group by desktop", isOn: $store.settings.groupByDesktop)
+                Text("One group per desktop, in the order of Mission Control. For desktops that stay where they are, turn off “Automatically rearrange Spaces based on most recent use” in System Settings → Desktop & Dock. To keep an app on one desktop, right-click its Dock icon → Options → Assign To.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 LabeledContent(
                     "Other-Space opacity: \(Int((store.settings.effectiveOtherSpaceOpacity * 100).rounded())) %"
                 ) {
@@ -29,9 +40,7 @@ struct SettingsView: View {
                     )
                     .frame(width: 200)
                 }
-                .disabled(!store.settings.showOtherSpaces)
                 Toggle("Show desktop numbers", isOn: $store.settings.showSpaceNumbers)
-                    .disabled(!store.settings.showOtherSpaces)
                 Toggle("Show windows without a stage", isOn: $store.settings.showLooseWindows)
                 Picker("Their place", selection: $store.settings.looseWindowsPosition) {
                     Text("Above the strip").tag(LooseWindowsPosition.top)
@@ -133,21 +142,19 @@ struct SettingsView: View {
                 .disabled(!store.settings.apiEnabled)
             }
 
-            Section("Pinned items") {
-                Toggle("Shrink items not used lately", isOn: $store.settings.shrinkIdlePins)
-                Stepper(
-                    "Shrink when not among the \(store.settings.effectiveIdleRank) most recent",
-                    value: $store.settings.idleRank,
-                    in: SidestageSettings.idleRankRange
-                )
-                .disabled(!store.settings.shrinkIdlePins)
+            Section("Kept items") {
                 if store.pinnedKeys.isEmpty {
-                    Text("Right-click an item in the strip to pin it.")
+                    Text("Right-click an item in the strip to keep it there, or to keep it large.")
                         .foregroundStyle(.secondary)
                 } else {
                     ForEach(store.pinnedKeys, id: \.self) { key in
-                        PinnedRow(key: key) {
-                            store.unpin(key)
+                        PinnedRow(
+                            key: key,
+                            level: Binding(
+                                get: { store.settings.pins[key] ?? .small },
+                                set: { store.setPin(key, $0) })
+                        ) {
+                            store.setPin(key, nil)
                         }
                     }
                 }
@@ -207,9 +214,10 @@ struct SettingsView: View {
     }
 }
 
-/// One pinned item: the icons and names of its apps, plus a remove button.
+/// One pinned item: the icons and names of its apps, what the pin keeps, and a remove button.
 private struct PinnedRow: View {
     let key: ItemKey
+    @Binding var level: PinLevel
     let onRemove: () -> Void
 
     var body: some View {
@@ -230,6 +238,12 @@ private struct PinnedRow: View {
                     .truncationMode(.tail)
             }
             Spacer(minLength: 8)
+            Picker("", selection: $level) {
+                Text("In strip").tag(PinLevel.small)
+                Text("Large").tag(PinLevel.large)
+            }
+            .labelsHidden()
+            .fixedSize()
             Button(action: onRemove) {
                 Image(systemName: "minus.circle.fill")
                     .foregroundStyle(.red)

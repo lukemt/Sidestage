@@ -38,11 +38,11 @@ struct SettingsStoreTests {
         let url = settingsURL(in: dir)
 
         let first = SettingsStore(fileURL: url, log: testLog(url))
-        first.settings.maxRecent = 9
+        first.settings.largeCount = 9
         first.settings.background = .plain
 
         let second = SettingsStore(fileURL: url, log: testLog(url))
-        #expect(second.settings.maxRecent == 9)
+        #expect(second.settings.largeCount == 9)
         #expect(second.settings.background == .plain)
     }
 
@@ -58,10 +58,10 @@ struct SettingsStoreTests {
         #expect(store.settings == SidestageSettings.default)
         #expect(try Data(contentsOf: url) == garbage)
 
-        store.settings.maxRecent = 7
+        store.settings.largeCount = 7
         let rewritten = try Data(contentsOf: url)
         #expect(rewritten != garbage)
-        #expect(SettingsStore(fileURL: url, log: testLog(url)).settings.maxRecent == 7)
+        #expect(SettingsStore(fileURL: url, log: testLog(url)).settings.largeCount == 7)
     }
 
     @Test func readOnlyStoreNeverWrites() {
@@ -70,11 +70,11 @@ struct SettingsStoreTests {
         let url = settingsURL(in: dir)
 
         let store = SettingsStore(fileURL: url, readOnly: true, log: testLog(url))
-        store.settings.maxRecent = 9
-        store.pin(ItemKey("app.a"))
+        store.settings.largeCount = 9
+        store.setPin(ItemKey("app.a"), .small)
 
         // In memory the change applies, but nothing is written or created.
-        #expect(store.settings.maxRecent == 9)
+        #expect(store.settings.largeCount == 9)
         #expect(!FileManager.default.fileExists(atPath: url.path))
         #expect(!FileManager.default.fileExists(atPath: dir.path))
     }
@@ -94,71 +94,38 @@ struct SettingsStoreTests {
         #expect(!FileManager.default.fileExists(atPath: url.path))
     }
 
-    @Test func changesNotifyOnceEach() {
+    @Test func pinChangesNotifyOnceEach() {
         let dir = makeTempDirectory()
         defer { try? FileManager.default.removeItem(at: dir) }
         let store = SettingsStore(fileURL: settingsURL(in: dir))
         var calls = 0
         store.onChange = { _ in calls += 1 }
         let a = ItemKey("app.a")
-        let b = ItemKey("app.b")
-        let c = ItemKey("app.c")
 
-        store.pin(a)
+        store.setPin(a, .small)
         #expect(calls == 1)
-        store.pin(b)
+        // The same pin again changes nothing.
+        store.setPin(a, .small)
+        #expect(calls == 1)
+        store.setPin(a, .large)
         #expect(calls == 2)
-        store.pin(c)
+        store.setPin(a, nil)
         #expect(calls == 3)
-        store.unpin(c)
-        #expect(calls == 4)
-        store.movePinned(a, after: b)
-        #expect(calls == 5)
-        store.movePinned(a, before: b)
-        #expect(calls == 6)
-        #expect(store.pinnedKeys == [a, b])
+        store.setPin(a, nil)
+        #expect(calls == 3)
     }
 
-    @Test func pinOrderAndMovesProduceExpectedKeys() {
+    @Test func pinnedKeysAreListedInTheOrderOfTheStrip() {
         let dir = makeTempDirectory()
         defer { try? FileManager.default.removeItem(at: dir) }
         let store = SettingsStore(fileURL: settingsURL(in: dir))
-        let a = ItemKey("app.a")
-        let b = ItemKey("app.b")
-        let c = ItemKey("app.c")
-
-        store.pin(a)
-        store.pin(b)
-        store.pin(c)
-        #expect(store.pinnedKeys == [a, b, c])
-        #expect(store.isPinned(b))
-
-        store.movePinned(c, before: a)
-        #expect(store.pinnedKeys == [c, a, b])
-
-        store.movePinned(a, after: b)
-        #expect(store.pinnedKeys == [c, b, a])
-
-        store.movePinned(b, before: b)
-        #expect(store.pinnedKeys == [c, b, a])
-
-        store.movePinned(c, after: a)
-        #expect(store.pinnedKeys == [b, a, c])
-    }
-
-    @Test func pinningTwiceIsNoOp() {
-        let dir = makeTempDirectory()
-        defer { try? FileManager.default.removeItem(at: dir) }
-        let store = SettingsStore(fileURL: settingsURL(in: dir))
-        var calls = 0
-        store.onChange = { _ in calls += 1 }
-        let a = ItemKey("app.a")
-
-        store.pin(a)
-        store.pin(a)
-
-        #expect(store.pinnedKeys == [a])
-        #expect(calls == 1)
+        let (a, b, c, z) = (ItemKey("app.a"), ItemKey("app.b"), ItemKey("app.c"), ItemKey("app.z"))
+        store.saveOrder([c, a, b])
+        for key in [a, z, b, c] { store.setPin(key, .small) }
+        // A pinned key without a place yet comes last.
+        #expect(store.pinnedKeys == [c, a, b, z])
+        store.setPin(a, nil)
+        #expect(store.pinnedKeys == [c, b, z])
     }
 
     // MARK: Fixed order (rule 11)

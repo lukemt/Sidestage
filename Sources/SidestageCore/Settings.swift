@@ -24,28 +24,12 @@ public enum LooseWindowsPosition: String, Sendable, Hashable, Codable, CaseItera
     case bottom
 }
 
-/// Fractional rank of one pinned item key (rule 11). Lower rank = higher in the strip.
-/// Invariant (maintained by `RankStore`): `rank` is finite; keys are unique within a list.
-public struct PinnedRank: Sendable, Hashable, Codable {
-    public var key: ItemKey
-    public var rank: Double
-
-    public init(key: ItemKey, rank: Double) {
-        self.key = key
-        self.rank = rank
-    }
-}
-
 /// All user settings.
 ///
 /// Decoding is tolerant: any missing key takes its default, so adding settings later never
 /// breaks stored JSON. Unknown enum raw values fail decoding of that field only and fall back
 /// to the default.
 public struct SidestageSettings: Sendable, Hashable, Codable {
-    /// Cap of each desktop's recency tail (rule 10). Values below 0 are treated as 0 by the core.
-    public var maxRecent: Int
-    /// Rule 12: also show apps whose windows are all on other Spaces.
-    public var showOtherSpaces: Bool
     public var multiWindowClick: MultiWindowClick
     /// Icon edge length in points.
     public var iconSize: Double
@@ -84,15 +68,6 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
     public var apiPort: Int
     /// Values of the `Origin` header the API accepts (browser callers); empty = none.
     public var apiAllowedOrigins: [String]
-    /// Pinned item ranks; wrap in `RankStore(ranks:)` to read or edit the pinned order.
-    public var pinnedRanks: [PinnedRank]
-    /// Rule 9a: idle pinned items next to each other shrink to half-size icons, two per row.
-    public var shrinkIdlePins: Bool
-    /// Rule 9a: a pinned item is idle from this place in the recency order on (0-based rank,
-    /// so 5 = not among the 5 most recently used); read through `effectiveIdleRank`.
-    public var idleRank: Int
-    /// Rule 9a: pinned items that never shrink.
-    public var fullSizePins: [ItemKey]
     /// Rule 9: one group per desktop (on) or one list for all desktops (off).
     public var groupByDesktop: Bool
     /// Rule 9a: how many items are drawn large; read through `effectiveLargeCount`.
@@ -107,7 +82,6 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
     /// Rule 11: the pinned item keys and what the pin guarantees.
     public var pins: [ItemKey: PinLevel]
 
-    public static let defaultMaxRecent = 2
     public static let defaultIconSize: Double = 48
     public static let defaultItemSpacing: Double = 2
     public static let itemSpacingRange: ClosedRange<Double> = 0...24
@@ -117,16 +91,12 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
     public static let otherSpaceOpacityRange: ClosedRange<Double> = 0.2...1
     public static let defaultAPIPort = 47600
     public static let apiPortRange: ClosedRange<Int> = 1024...65535
-    public static let defaultIdleRank = 5
-    public static let idleRankRange: ClosedRange<Int> = 2...20
     public static let defaultLargeCount = 6
     public static let largeCountRange: ClosedRange<Int> = 1...30
     public static let defaultSmallCount = 6
     public static let smallCountRange: ClosedRange<Int> = 0...30
 
     public init(
-        maxRecent: Int = SidestageSettings.defaultMaxRecent,
-        showOtherSpaces: Bool = true,
         multiWindowClick: MultiWindowClick = .automatic,
         iconSize: Double = SidestageSettings.defaultIconSize,
         background: StripBackground = .glass,
@@ -147,10 +117,6 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         apiEnabled: Bool = true,
         apiPort: Int = SidestageSettings.defaultAPIPort,
         apiAllowedOrigins: [String] = [],
-        pinnedRanks: [PinnedRank] = [],
-        shrinkIdlePins: Bool = true,
-        idleRank: Int = SidestageSettings.defaultIdleRank,
-        fullSizePins: [ItemKey] = [],
         groupByDesktop: Bool = false,
         largeCount: Int = SidestageSettings.defaultLargeCount,
         smallCount: Int = SidestageSettings.defaultSmallCount,
@@ -164,8 +130,6 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         self.order = order
         self.orderSeeded = orderSeeded
         self.pins = pins
-        self.maxRecent = maxRecent
-        self.showOtherSpaces = showOtherSpaces
         self.multiWindowClick = multiWindowClick
         self.iconSize = iconSize
         self.background = background
@@ -186,16 +150,9 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         self.apiEnabled = apiEnabled
         self.apiPort = apiPort
         self.apiAllowedOrigins = apiAllowedOrigins
-        self.pinnedRanks = pinnedRanks
-        self.shrinkIdlePins = shrinkIdlePins
-        self.idleRank = idleRank
-        self.fullSizePins = fullSizePins
     }
 
     public static let `default` = SidestageSettings()
-
-    /// `maxRecent` clamped to `>= 0`.
-    public var effectiveMaxRecent: Int { max(0, maxRecent) }
 
     /// `itemSpacing` clamped to `itemSpacingRange`; a non-finite value takes the default.
     public var effectiveItemSpacing: Double {
@@ -218,11 +175,6 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         return min(max(otherSpaceOpacity, range.lowerBound), range.upperBound)
     }
 
-    /// `idleRank` clamped to `idleRankRange`.
-    public var effectiveIdleRank: Int {
-        min(max(idleRank, SidestageSettings.idleRankRange.lowerBound), SidestageSettings.idleRankRange.upperBound)
-    }
-
     /// `largeCount` clamped to `largeCountRange`.
     public var effectiveLargeCount: Int {
         min(max(largeCount, SidestageSettings.largeCountRange.lowerBound), SidestageSettings.largeCountRange.upperBound)
@@ -239,20 +191,34 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case maxRecent, showOtherSpaces, multiWindowClick, iconSize, background,
+        case multiWindowClick, iconSize, background,
             itemSpacing, sectionSpacing, showSectionDivider, otherSpaceOpacity, showSpaceNumbers,
             showLooseWindows, looseWindowsPosition, showFullScreenWindows, stripAboveWindows,
-            detectCalls, detectSound, callsAtTop, detectScreenSharing, micIgnoredApps, apiEnabled, apiPort, apiAllowedOrigins, pinnedRanks,
-            shrinkIdlePins, idleRank, fullSizePins,
+            detectCalls, detectSound, callsAtTop, detectScreenSharing, micIgnoredApps, apiEnabled, apiPort, apiAllowedOrigins,
             groupByDesktop, largeCount, smallCount, order, orderSeeded, pins
+    }
+
+    /// Keys of files written before the fixed order (rule 11); read once, never written.
+    private enum OldKeys: String, CodingKey {
+        case showOtherSpaces, pinnedRanks, fullSizePins
+    }
+
+    private struct OldPinnedRank: Decodable {
+        var key: ItemKey
+        var rank: Double
+    }
+
+    /// One entry of the old list; a broken one loses only itself.
+    private struct LossyPinnedRank: Decodable {
+        let value: OldPinnedRank?
+        init(from decoder: any Decoder) throws {
+            value = try? OldPinnedRank(from: decoder)
+        }
     }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = SidestageSettings.default
-        maxRecent = (try? c.decodeIfPresent(Int.self, forKey: .maxRecent)) ?? d.maxRecent
-        showOtherSpaces =
-            (try? c.decodeIfPresent(Bool.self, forKey: .showOtherSpaces)) ?? d.showOtherSpaces
         multiWindowClick =
             (try? c.decodeIfPresent(MultiWindowClick.self, forKey: .multiWindowClick))
             ?? d.multiWindowClick
@@ -291,23 +257,22 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         apiAllowedOrigins =
             (try? c.decodeIfPresent([String].self, forKey: .apiAllowedOrigins))
             ?? d.apiAllowedOrigins
-        let lossy = (try? c.decodeIfPresent([LossyPinnedRank].self, forKey: .pinnedRanks)) ?? []
-        pinnedRanks = RankStore(ranks: lossy.compactMap(\.value)).ranks
-        shrinkIdlePins =
-            (try? c.decodeIfPresent(Bool.self, forKey: .shrinkIdlePins)) ?? d.shrinkIdlePins
-        idleRank = (try? c.decodeIfPresent(Int.self, forKey: .idleRank)) ?? d.idleRank
-        fullSizePins = (try? c.decodeIfPresent([ItemKey].self, forKey: .fullSizePins)) ?? d.fullSizePins
-
         largeCount = (try? c.decodeIfPresent(Int.self, forKey: .largeCount)) ?? d.largeCount
         smallCount = (try? c.decodeIfPresent(Int.self, forKey: .smallCount)) ?? d.smallCount
         orderSeeded = (try? c.decodeIfPresent(Bool.self, forKey: .orderSeeded)) ?? d.orderSeeded
         // A file from before the fixed order (rule 11) keeps what it said: the pinned items
         // stay at the top in their order and are never hidden, the ones kept full size stay
         // large, and the strip stays grouped by desktop if it showed other Spaces.
-        let oldPins = pinnedRanks.map(\.key)
+        let old = try? decoder.container(keyedBy: OldKeys.self)
+        let oldRanks = ((try? old?.decodeIfPresent([LossyPinnedRank].self, forKey: .pinnedRanks)) ?? [])
+            .compactMap(\.value).filter { $0.rank.isFinite }
+            .sorted { ($0.rank, $0.key) < ($1.rank, $1.key) }
+        let oldPins = ItemOrder.normalized(oldRanks.map(\.key))
+        let oldFullSize = (try? old?.decodeIfPresent([ItemKey].self, forKey: .fullSizePins)) ?? []
         groupByDesktop =
             (try? c.decodeIfPresent(Bool.self, forKey: .groupByDesktop))
-            ?? (c.contains(.showOtherSpaces) ? showOtherSpaces : d.groupByDesktop)
+            ?? (try? old?.decodeIfPresent(Bool.self, forKey: .showOtherSpaces))
+            ?? d.groupByDesktop
         order = ItemOrder.normalized((try? c.decodeIfPresent([ItemKey].self, forKey: .order)) ?? oldPins)
         if let stored = try? c.decodeIfPresent([String: String].self, forKey: .pins) {
             // A level this version does not know loses only its own entry.
@@ -317,21 +282,12 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
             }
         } else {
             pins = Dictionary(oldPins.map { ($0, PinLevel.small) }, uniquingKeysWith: { first, _ in first })
-            for key in fullSizePins where pins[key] != nil { pins[key] = .large }
-        }
-    }
-
-    private struct LossyPinnedRank: Decodable {
-        let value: PinnedRank?
-        init(from decoder: any Decoder) throws {
-            value = try? PinnedRank(from: decoder)
+            for key in oldFullSize where pins[key] != nil { pins[key] = .large }
         }
     }
 
     public func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(maxRecent, forKey: .maxRecent)
-        try c.encode(showOtherSpaces, forKey: .showOtherSpaces)
         try c.encode(multiWindowClick, forKey: .multiWindowClick)
         try c.encode(iconSize, forKey: .iconSize)
         try c.encode(background, forKey: .background)
@@ -352,10 +308,6 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         try c.encode(apiEnabled, forKey: .apiEnabled)
         try c.encode(apiPort, forKey: .apiPort)
         try c.encode(apiAllowedOrigins, forKey: .apiAllowedOrigins)
-        try c.encode(pinnedRanks, forKey: .pinnedRanks)
-        try c.encode(shrinkIdlePins, forKey: .shrinkIdlePins)
-        try c.encode(idleRank, forKey: .idleRank)
-        try c.encode(fullSizePins, forKey: .fullSizePins)
         try c.encode(groupByDesktop, forKey: .groupByDesktop)
         try c.encode(largeCount, forKey: .largeCount)
         try c.encode(smallCount, forKey: .smallCount)

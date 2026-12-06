@@ -16,23 +16,22 @@ private func win(_ id: WindowID, _ app: String, order: Int, space: SpaceID = 1,
 
 private struct Pipeline {
     var engine = StripEngine()
-    // Not the defaults: three recent items and calls at the top, as these tests were written for.
-    var settings = SidestageSettings(maxRecent: 3, callsAtTop: true)
-    var ranks: RankStore {
-        get { RankStore(ranks: settings.pinnedRanks) }
-        set { settings.pinnedRanks = newValue.ranks }
-    }
-    var recency: RecencyTracker { engine.recency }
+    // Not the default: calls at the top, as these tests were written for.
+    var settings = SidestageSettings(callsAtTop: true)
+    var recency: PlacedRecency { engine.recency }
 
+    /// Like the app: the order the engine reports is stored (rule 11).
     mutating func run(
         _ s: SystemSnapshot, statuses: [AppID: AppStatus] = [:]
     ) -> (items: [AppGroupItem], strip: Strip) {
         let o = engine.update(snapshot: s, settings: settings, statuses: statuses)
+        if let order = o.order { settings.order = order }
         return (o.items, o.strip)
     }
 }
 
 private func keys(_ section: [StripItem]) -> [ItemKey] { section.compactMap { $0.appGroup?.key } }
+private func ids(_ section: [StripItem]) -> [String] { section.map(\.id) }
 
 @Suite struct EndToEndTests {
     @Test func twoChromeStagesMergeIntoOneMultiWindowItem() {
@@ -42,7 +41,7 @@ private func keys(_ section: [StripItem]) -> [ItemKey] { section.compactMap { $0
             windows: [win(1, chrome, order: 0), win(2, chrome, order: 1), win(3, notes, order: 2)],
             axStages: [[2]], activeStage: [1], appFrontOrder: [chrome, notes])
         let r = p.run(s)
-        let item = r.strip.tailItems.compactMap(\.appGroup).first { $0.key == ItemKey(chrome) }
+        let item = r.strip.pinned.compactMap(\.appGroup).first { $0.key == ItemKey(chrome) }
         #expect(item?.stages.count == 2)
         #expect(item?.hasMultiWindowLook == true)
         #expect(item?.isActive == true)
@@ -93,32 +92,74 @@ private func keys(_ section: [StripItem]) -> [ItemKey] { section.compactMap { $0
     }
 
 
-    @Test func capAppliesToRecentOnly() {
+    @Test func newKeysGetTheirPlaceOnceAndKnownOnesNeverMove() {
+        var engine = StripEngine()
+        var settings = SidestageSettings(order: [ItemKey(notes)])
+        let w = [win(1, chrome, order: 0), win(2, notes, order: 1), win(3, xcode, order: 2)]
+        let s = SystemSnapshot(
+            currentSpaceID: space, windows: w, axStages: [[2], [3]], activeStage: [1],
+            appFrontOrder: [xcode, chrome, notes])
+        // New keys go to the end, the frontmost app first; the strip uses the order at once.
+        let first = engine.update(snapshot: s, settings: settings)
+        #expect(first.order == [ItemKey(notes), ItemKey(xcode), ItemKey(chrome)])
+        #expect(ids(first.strip.pinned) == ["app:" + notes, "app:" + xcode, "app:" + chrome])
+        // Stored: nothing more to report, also when only a status changed.
+        settings.order = first.order ?? []
+        #expect(engine.update(snapshot: s, settings: settings).order == nil)
+        let call = AppStatus(state: "call", prominence: .keep, startedAt: Date())
+        #expect(engine.update(snapshot: s, settings: settings, statuses: [notes: call]).order == nil)
+        // A key that goes away keeps its place for when it comes back.
+        let fewer = SystemSnapshot(currentSpaceID: space, windows: [w[0]], activeStage: [1])
+        #expect(engine.update(snapshot: fewer, settings: settings).order == nil)
+        // Rule 11a: an order being dragged is used and not reported.
+        let dragged = engine.update(
+            snapshot: s, settings: settings, order: [ItemKey(chrome), ItemKey(notes), ItemKey(xcode)],
+            dragged: "app:" + chrome)
+        #expect(dragged.order == nil)
+        #expect(ids(dragged.strip.pinned) == ["app:" + chrome, "app:" + notes, "app:" + xcode])
+    }
+
+    @Test func aStageOfTwoAppsStandsNextToOneOfThem() {
         var p = Pipeline()
-        p.settings.maxRecent = 2
-        p.ranks.pin(ItemKey(notes), at: nil)
+        p.settings.order = [ItemKey(chrome), ItemKey(notes), ItemKey(outlook)]
+        let w = [win(1, chrome, order: 0), win(2, notes, order: 1), win(3, outlook, order: 2), win(4, chrome, order: 3)]
+        let r = p.run(SystemSnapshot(currentSpaceID: space, windows: w, axStages: [[2], [3, 4]], activeStage: [1]))
+        let pair = ItemKey(appIDs: [chrome, outlook])
+        #expect(keys(r.strip.pinned) == [ItemKey(chrome), pair, ItemKey(notes)])
+        #expect(p.settings.order == [ItemKey(chrome), pair, ItemKey(notes), ItemKey(outlook)])
+    }
+
+    @Test func budgetAndPinsThroughTheEngine() {
+        var p = Pipeline()
+        p.settings.largeCount = 1
+        p.settings.smallCount = 1
+        p.settings.pins = [ItemKey(notes): .small]
         let apps = [chrome, notes, outlook, xcode, "com.apple.Mail"]
         let w = apps.enumerated().map { win(WindowID($0.offset + 1), $0.element, order: $0.offset) }
         let s = SystemSnapshot(currentSpaceID: space, windows: w,
-                               axStages: [[2], [3], [4], [5]], activeStage: [1])
+                               axStages: [[2], [3], [4], [5]], activeStage: [1], appFrontOrder: apps)
         let r = p.run(s)
-        #expect(r.strip.pinnedItems.count == 1)
-        #expect(r.strip.tailItems.count == 2)
-        #expect(!keys(r.strip.tailItems).contains(ItemKey(notes)))
+        // Chrome is active, Notes pinned; the three others have no place left.
+        #expect(ids(r.strip.pinned) == ["app:" + chrome, "app:" + notes])
+        #expect(r.strip.smallItems == ["app:" + notes])
+        #expect(r.strip.hidden == ["app:" + outlook, "app:" + xcode, "app:com.apple.Mail"])
     }
 
-
-    @Test func activatedUnstampedItemIsFirstInSamePass() {
+    @Test func activatedItemIsLargeInTheSamePassAndNothingMoves() {
         var p = Pipeline()
+        p.settings.largeCount = 1
+        p.settings.smallCount = 1
         let w = [win(1, chrome, order: 0), win(2, notes, order: 1)]
-        _ = p.run(SystemSnapshot(currentSpaceID: space, windows: w, axStages: [[2]], activeStage: [1],
-                                 appFrontOrder: [chrome, notes]))
+        let both = ["app:" + chrome, "app:" + notes]
+        let r0 = p.run(SystemSnapshot(currentSpaceID: space, windows: w, axStages: [[2]], activeStage: [1],
+                                      appFrontOrder: [chrome, notes]))
+        #expect(ids(r0.strip.pinned) == both && r0.strip.smallItems == ["app:" + notes])
         let r = p.run(SystemSnapshot(currentSpaceID: space, windows: w, axStages: [[1]], activeStage: [2],
                                      appFrontOrder: [chrome, notes]))
-        #expect(keys(r.strip.tailItems) == [ItemKey(notes), ItemKey(chrome)])
+        #expect(ids(r.strip.pinned) == both && r.strip.smallItems == ["app:" + chrome])
         let r2 = p.run(SystemSnapshot(currentSpaceID: space, windows: w, axStages: [[2]], activeStage: [1],
                                       appFrontOrder: [notes, chrome]))
-        #expect(keys(r2.strip.tailItems) == [ItemKey(chrome), ItemKey(notes)])
+        #expect(ids(r2.strip.pinned) == both && r2.strip.smallItems == ["app:" + notes])
     }
 
     @Test func switchingBetweenStagesOfSameItemIssuesNoStamp() {
@@ -126,30 +167,32 @@ private func keys(_ section: [StripItem]) -> [ItemKey] { section.compactMap { $0
         let w = [win(1, chrome, order: 0), win(2, chrome, order: 1), win(3, notes, order: 2)]
         _ = p.run(SystemSnapshot(currentSpaceID: space, windows: w, axStages: [[2], [3]], activeStage: [1]))
         let counter = p.recency.counter
-        let r = p.run(SystemSnapshot(currentSpaceID: space, windows: w, axStages: [[1], [3]], activeStage: [2]))
+        _ = p.run(SystemSnapshot(currentSpaceID: space, windows: w, axStages: [[1], [3]], activeStage: [2]))
         #expect(p.recency.counter == counter)
-        #expect(keys(r.strip.tailItems).first == ItemKey(chrome))
     }
 
     @Test func stampsOfDeadAppsArePrunedAndRelaunchIsUnstamped() {
         var p = Pipeline()
-        let w = [win(1, chrome, order: 0), win(2, notes, order: 1)]
-        _ = p.run(SystemSnapshot(currentSpaceID: space, windows: w, axStages: [[2]], activeStage: [2]))
-        #expect(p.recency.stamp(for: ItemKey(notes)) != nil)
-        // Notes quits, Chrome active.
-        _ = p.run(SystemSnapshot(currentSpaceID: space, windows: [w[0]], activeStage: [1]))
-        #expect(p.recency.stamps.keys.contains(ItemKey(notes)) == false)
-        // Notes relaunches in the background, but is frontmost in appFrontOrder: unstamped, so after stamped Chrome.
-        let r = p.run(SystemSnapshot(currentSpaceID: space, windows: w, axStages: [[2]], activeStage: [1],
-                                     appFrontOrder: [notes, chrome]))
-        #expect(keys(r.strip.tailItems) == [ItemKey(chrome), ItemKey(notes)])
+        p.settings.largeCount = 1
+        p.settings.smallCount = 1
+        let w = [win(1, chrome, order: 0), win(2, notes, order: 1), win(3, xcode, order: 2)]
+        _ = p.run(SystemSnapshot(currentSpaceID: space, windows: w, axStages: [[1], [3]], activeStage: [2]))
+        #expect(p.recency.stamps[PlacedKey(key: ItemKey(notes), space: space)] != nil)
+        // Notes quits, Chrome active, then Xcode.
+        _ = p.run(SystemSnapshot(currentSpaceID: space, windows: [w[0], w[2]], axStages: [[3]], activeStage: [1]))
+        #expect(!p.recency.stamps.keys.contains { $0.key == ItemKey(notes) })
+        // Notes relaunches in the background, frontmost in appFrontOrder: never used, so it
+        // ranks after Chrome, which was.
+        let r = p.run(SystemSnapshot(currentSpaceID: space, windows: w, axStages: [[1], [2]], activeStage: [3],
+                                     appFrontOrder: [notes, chrome, xcode]))
+        #expect(r.strip.smallItems == ["app:" + chrome])
+        #expect(r.strip.hidden == ["app:" + notes])
     }
 
     // Rule 18.
-    @Test func fullScreenWindowsAreItemsBetweenTheSpaceGroups() {
+    @Test func fullScreenWindowsAreItemsBetweenTheDesktopGroups() {
         var p = Pipeline()
-        p.ranks.pin(ItemKey(chrome))
-        p.ranks.pin(ItemKey(notes))
+        p.settings.groupByDesktop = true
         // Mission Control: desktop 1, Xcode full screen (5), Outlook full screen (6), desktop 2.
         let s = SystemSnapshot(
             currentSpaceID: space,
@@ -161,52 +204,62 @@ private func keys(_ section: [StripItem]) -> [ItemKey] { section.compactMap { $0
             ],
             activeStage: [1], spaceOrder: [1, 5, 6, 2, 7])
         let r = p.run(s)
-        #expect(r.strip.pinnedItems.map(\.id) == [
+        #expect(ids(r.strip.pinned) == [
             "app:\(chrome)@1", "fullscreen:3", "fullscreen:4", "app:\(notes)@2", "fullscreen:5",
         ])
         // Neighbouring full-screen windows share a group.
         #expect(r.strip.pinnedGroupStarts == [1, 3, 4])
-        #expect(r.strip.tailItems.isEmpty)
+        // Their Spaces are not shown: small.
+        #expect(r.strip.smallItems == ["fullscreen:3", "fullscreen:4", "fullscreen:5"])
 
         // Chrome's full-screen window is no window of the Chrome item: no pile, a plain click.
-        let item = r.strip.pinnedItems[0].appGroup!
+        let item = r.strip.pinned[0].appGroup!
         #expect(!item.hasMultiWindowLook)
         let seen = p.engine.update(snapshot: s, settings: p.settings).itemSnapshot
         #expect(seen.windows.map(\.id) == [1, 2])
         #expect(ClickResolver.resolve(item, snapshot: seen, mode: .automatic) == .none)
+
+        // One list: each full-screen window directly after its app, or where the app would be
+        // (Xcode's, Chrome, Chrome's, Notes, Outlook's). Small ones share a line like any
+        // small item, so Xcode's and Chrome's stand together above Chrome (rule 9a).
+        p.settings.groupByDesktop = false
+        p.settings.order = [ItemKey(xcode), ItemKey(chrome), ItemKey(notes), ItemKey(outlook)]
+        let flat = p.run(s).strip
+        #expect(ids(flat.pinned) == ["fullscreen:3", "fullscreen:5", "app:" + chrome, "app:" + notes, "fullscreen:4"])
+        #expect(flat.pinnedGroupStarts.isEmpty)
+        // The order as it is, while an item is dragged (rule 11a).
+        let lifted = p.engine.update(snapshot: s, settings: p.settings, order: p.settings.order, dragged: "app:" + notes)
+        #expect(ids(lifted.strip.pinned) == ["fullscreen:3", "app:" + chrome, "fullscreen:5", "app:" + notes, "fullscreen:4"])
     }
 
-    @Test func fullScreenWindowsNeedNoPinnedItemsAndNoOtherSpaces() {
+    @Test func fullScreenSpaceShowsTheSameStrip() {
         var p = Pipeline()
-        p.settings.showOtherSpaces = false
+        p.settings.order = [ItemKey(chrome), ItemKey(xcode)]
         let s = SystemSnapshot(
             currentSpaceID: space,
             windows: [win(1, chrome, order: 0), win(3, xcode, order: 0, space: 5, kind: .fullscreen)],
             activeStage: [1], spaceOrder: [1, 5])
         let r = p.run(s)
-        // Desktop 1's group (Chrome in its recency tail), then the full-screen window.
-        #expect(r.strip.pinned.map(\.id) == ["app:" + chrome, "fullscreen:3"])
-        #expect(r.strip.pinnedGroupStarts == [1])
-        #expect(keys(r.strip.tailItems) == [ItemKey(chrome)])
-        // An app that is full screen only has no dimmed item besides.
-        p.settings.showOtherSpaces = true
-        #expect(keys(p.run(s).strip.tailItems) == [ItemKey(chrome)])
+        // An app that is full screen only has no item besides.
+        #expect(ids(r.strip.pinned) == ["app:" + chrome, "fullscreen:3"])
+        #expect(r.strip.smallItems == ["fullscreen:3"])
 
-        // On the full-screen Space itself (rule 13): its own item, the desktop's apps dimmed.
+        // On the full-screen Space itself (rule 13): the same places, its own item large.
         var there = s
         there.currentSpaceID = 5
         there.currentSpaceIsFullScreen = true
         let fs = p.run(there).strip
-        #expect(fs.pinnedItems.map(\.id) == ["fullscreen:3"])
-        #expect(keys(fs.tailItems) == [ItemKey(chrome)])
-        #expect(fs.tailItems[0].appGroup?.elsewhereWindowIDs == [1])
+        #expect(ids(fs.pinned) == ["app:" + chrome, "fullscreen:3"])
+        #expect(fs.smallItems.isEmpty)
+        #expect(fs.pinned[0].appGroup?.elsewhereWindowIDs == [1])
         // Nothing is stamped while there.
-        #expect(p.recency.stamps[ItemKey(xcode)] == nil)
+        #expect(!p.recency.stamps.keys.contains { $0.key == ItemKey(xcode) })
     }
 
     @Test func fullScreenSettingOffKeepsTheOldRules() {
         var p = Pipeline()
         p.settings.showFullScreenWindows = false
+        p.settings.groupByDesktop = true
         let s = SystemSnapshot(
             currentSpaceID: space,
             windows: [
@@ -215,16 +268,20 @@ private func keys(_ section: [StripItem]) -> [ItemKey] { section.compactMap { $0
             ],
             activeStage: [1], spaceOrder: [1, 5, 7])
         let r = p.run(s)
-        #expect(r.strip.pinnedItems.isEmpty)
         // A full-screen window is a window of its Space like any other: Chrome here, Xcode on
         // Space 5 and Chrome again on Space 7, each in its desktop's group (rule 9).
-        #expect(r.strip.tailItems.map(\.id) == [
-            "app:\(chrome)@1", "app:\(xcode)@5", "app:\(chrome)@7",
-        ])
-        let here = r.strip.tailItems[0].appGroup!
+        #expect(ids(r.strip.pinned) == ["app:\(chrome)@1", "app:\(xcode)@5", "app:\(chrome)@7"])
+        #expect(r.strip.pinnedGroupStarts == [1, 2])
+        let here = r.strip.pinned[0].appGroup!
         #expect(!here.hasMultiWindowLook)
-        let there = r.strip.tailItems[2].appGroup!
+        let there = r.strip.pinned[2].appGroup!
         #expect(ClickResolver.resolve(there, snapshot: s, mode: .automatic) == .activateWindow(5))
+
+        // One list: one Chrome item for both windows.
+        p.settings.groupByDesktop = false
+        let flat = p.run(s).strip
+        #expect(Set(ids(flat.pinned)) == ["app:" + chrome, "app:" + xcode])
+        #expect(flat.pinned.compactMap(\.appGroup).first { $0.key == ItemKey(chrome) }?.hasMultiWindowLook == true)
     }
 
     // Rules 19-22.
@@ -246,7 +303,7 @@ private func keys(_ section: [StripItem]) -> [ItemKey] { section.compactMap { $0
         book.set(call(), for: outlook, source: .mic)
         let during = p.run(s, statuses: book.resolved())
         #expect(keys(during.strip.live) == [ItemKey(appIDs: [outlook, xcode])])
-        #expect(!keys(during.strip.tailItems).contains(ItemKey(appIDs: [outlook, xcode])))
+        #expect(!keys(during.strip.pinned).contains(ItemKey(appIDs: [outlook, xcode])))
         #expect(during.items == before.items)
         #expect(p.recency == recency)
 
@@ -257,22 +314,25 @@ private func keys(_ section: [StripItem]) -> [ItemKey] { section.compactMap { $0
         #expect(p.recency == recency)
         #expect(p.engine.tracker.rememberedStages(for: s)?.active == stages?.active)
         #expect(p.engine.tracker.rememberedStages(for: s)?.parked == stages?.parked)
-        #expect(keys(after.strip.tailItems) == [ItemKey(chrome), ItemKey(appIDs: [outlook, xcode]), ItemKey(notes)])
+        #expect(keys(after.strip.pinned) == [ItemKey(notes), ItemKey(chrome), ItemKey(appIDs: [outlook, xcode])])
     }
 
     @Test func callsAtTopOffKeepsACallInPlaceAndInTheList() {
         var p = Pipeline()
-        p.settings.maxRecent = 1
+        p.settings.largeCount = 1
+        p.settings.smallCount = 0
         p.settings.callsAtTop = false
         let w = [win(1, chrome, order: 0), win(2, notes, order: 1), win(3, outlook, order: 2)]
         let s = SystemSnapshot(currentSpaceID: space, windows: w, axStages: [[2], [3]], activeStage: [1])
         let before = p.run(s)
-        #expect(!keys(before.strip.tailItems).contains(ItemKey(outlook)))
+        #expect(keys(before.strip.pinned) == [ItemKey(chrome)])
 
-        // Whoever asks for the top with a call (the detector, a helper) is kept in place instead.
+        // Whoever asks for the top with a call (the detector, a helper) is kept in place
+        // instead, large (rule 21).
         let during = p.run(s, statuses: [outlook: call()])
         #expect(during.strip.live.isEmpty)
-        #expect(keys(during.strip.tailItems).contains(ItemKey(outlook)))
+        #expect(keys(during.strip.pinned).contains(ItemKey(outlook)))
+        #expect(during.strip.smallItems.isEmpty)
         // Another state asking for the top still gets the live section.
         var other = call()
         other.state = "recording"
@@ -282,10 +342,11 @@ private func keys(_ section: [StripItem]) -> [ItemKey] { section.compactMap { $0
         #expect(keys(p.run(s, statuses: [outlook: call()]).strip.live) == [ItemKey(outlook)])
     }
 
-    @Test func callOnAnotherDesktopIsLiveWithOtherSpacesOff() {
+    @Test func callOnAnotherDesktopIsLive() {
         var p = Pipeline()
-        p.settings.showOtherSpaces = false
-        p.settings.maxRecent = 1
+        p.settings.groupByDesktop = true
+        p.settings.largeCount = 1
+        p.settings.smallCount = 0
         let discord = "com.hnc.Discord"
         let s = SystemSnapshot(
             currentSpaceID: space,
@@ -297,12 +358,15 @@ private func keys(_ section: [StripItem]) -> [ItemKey] { section.compactMap { $0
         let item = r.strip.live[0].appGroup!
         #expect(item.stages.isEmpty)
         #expect(ClickResolver.resolve(item, snapshot: s, mode: .automatic) == .activateWindow(3))
-        #expect(keys(r.strip.tailItems) == [ItemKey(chrome)])
+        #expect(keys(r.strip.pinned) == [ItemKey(chrome)])
 
         // On a full-screen Space the call stays live (rule 13).
         var there = s
         there.currentSpaceID = 9
         there.currentSpaceIsFullScreen = true
         #expect(p.run(there, statuses: [discord: call()]).strip.live.map(\.id) == ["app:\(discord)@2"])
+        // One list: the item of all desktops is the live one.
+        p.settings.groupByDesktop = false
+        #expect(p.run(s, statuses: [discord: call()]).strip.live.map(\.id) == ["app:" + discord])
     }
 }

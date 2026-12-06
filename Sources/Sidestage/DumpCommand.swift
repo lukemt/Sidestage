@@ -14,6 +14,12 @@ enum DumpCommand {
 
     private struct StripReport: Encodable {
         var live: [LiveReport]
+        /// The groups in the order they are drawn (rule 9), as item ids.
+        var shown: [String]
+        var groupStarts: [Int]
+        /// Rule 9a: the ids drawn small, and the ones left out.
+        var small: [String]
+        var hidden: [String]
         var pinned: [AppGroupItem]
         var fullScreen: [FullScreenItem]
     }
@@ -64,6 +70,10 @@ enum DumpCommand {
                 live: output.strip.live.map {
                     LiveReport(id: $0.id, appGroup: $0.appGroup, fullScreen: $0.fullScreen, status: $0.statusItem)
                 },
+                shown: output.strip.pinned.map(\.id),
+                groupStarts: output.strip.pinnedGroupStarts,
+                small: output.strip.smallItems.sorted(),
+                hidden: output.strip.hidden,
                 pinned: output.strip.pinned.compactMap(\.appGroup),
                 fullScreen: output.strip.pinned.compactMap(\.fullScreen)))
         let encoder = JSONEncoder()

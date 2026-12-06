@@ -1,14 +1,12 @@
-/// Wires the rules together: stage tracking, item building, recency stamping (rule 8) and strip
-/// composition. The system layer calls `update` once per snapshot.
+/// Wires the rules together: stage tracking, item building, recency stamping (rule 8), the
+/// fixed order (rule 11) and strip composition. The system layer calls `update` once per snapshot.
 public struct StripEngine: Sendable, Hashable {
     public var tracker: StageTracker
-    public var recency: RecencyTracker
-    /// Rule 8 per desktop: orders each desktop's recency tail (rule 10).
-    public var placedRecency = PlacedRecency()
+    /// Rule 8: when each item was last used on its desktop.
+    public var recency = PlacedRecency()
 
-    public init(tracker: StageTracker = StageTracker(), recency: RecencyTracker = RecencyTracker()) {
+    public init(tracker: StageTracker = StageTracker()) {
         self.tracker = tracker
-        self.recency = recency
     }
 
     public struct Output: Sendable, Hashable {
@@ -17,39 +15,53 @@ public struct StripEngine: Sendable, Hashable {
         /// The snapshot the app items were built from: the given one, without the full-screen
         /// windows when those are items of their own (rule 18). Clicks resolve against it.
         public var itemSnapshot: SystemSnapshot
+        /// Rule 11: the fixed order with the keys seen for the first time, when it differs from
+        /// `settings.order`; the caller stores it. The strip already uses it. Nil otherwise.
+        public var order: [ItemKey]?
     }
 
-    /// Order matters: the active item is stamped before composing so it is first in the same pass.
-    /// Pinned order comes from `settings.pinnedRanks`. `statuses` are the resolved app statuses
-    /// (`StatusBook.resolved()`, rule 19) that fill the live section (rules 20-22).
+    /// Order matters: the active item is stamped before composing so it is large in the same pass.
+    /// `statuses` are the resolved app statuses (`StatusBook.resolved()`, rule 19) that fill
+    /// the live section (rules 20-22).
     ///
     /// Running it again with an unchanged snapshot (when only a status changed) is safe: no
     /// recency stamp is issued and the remembered stages keep their grouping.
+    ///
+    /// While the user drags an item (rule 11a) `order` is the order as dragged so far, used in
+    /// place of `settings.order` and not reported back, and `dragged` the id of that item.
     public mutating func update(
         snapshot full: SystemSnapshot, settings: SidestageSettings,
-        statuses: [AppID: AppStatus] = [:]
+        statuses: [AppID: AppStatus] = [:],
+        order dragOrder: [ItemKey]? = nil, dragged: String? = nil
     ) -> Output {
         let stages = tracker.update(with: full)
         // Rule 18: full-screen windows that are items of their own are no app windows.
         let own = settings.showFullScreenWindows
         let snapshot = own ? full.withoutFullScreenWindows() : full
         let items = ItemBuilder.build(stages: stages, snapshot: snapshot)
-        let liveApps = Set(full.windows.map(\.appID))
-        recency.retain(apps: liveApps)
-        placedRecency.retain(apps: liveApps)
+        recency.retain(apps: Set(full.windows.map(\.appID)))
         let activeKey = snapshot.currentSpaceIsFullScreen ? nil : items.first(where: \.isActive)?.key
-        recency.observe(activeKey: activeKey)
-        placedRecency.observe(active: activeKey.map { PlacedKey(key: $0, space: full.currentSpaceID) })
+        recency.observe(active: activeKey.map { PlacedKey(key: $0, space: full.currentSpaceID) })
+
+        let elsewhere = StripComposer.otherSpaceItems(
+            snapshot: snapshot, excluding: Set(items.map(\.key)),
+            elsewhereStages: tracker.rememberedStagesElsewhere(in: snapshot))
+        let fullScreen = own ? full.fullScreenWindows : []
+        // Rule 11: a key seen for the first time gets its place now.
+        let seen = items.map(\.key) + elsewhere.map(\.key)
+            + fullScreen.filter { !$0.appID.isEmpty }.map { ItemKey($0.appID) }
+        let order = ItemOrder.merging(
+            seen: seen, into: dragOrder ?? settings.order, frontOrder: snapshot.appFrontOrder)
+
         let strip = StripComposer.compose(
-            items: items, snapshot: snapshot,
-            recencyStamps: recency.stamps,
-            pinnedKeys: RankStore(ranks: settings.pinnedRanks).orderedKeys,
-            settings: settings,
-            elsewhereStages: tracker.rememberedStagesElsewhere(in: snapshot),
-            fullScreenWindows: own ? full.fullScreenWindows : [],
+            items: items, elsewhere: elsewhere, snapshot: snapshot,
+            order: order, stamps: recency.stamps, settings: settings,
+            fullScreenWindows: fullScreen,
             statuses: settings.callsAtTop ? statuses : Self.demotingCalls(statuses),
-            placedStamps: placedRecency.stamps)
-        return Output(items: items, strip: strip, itemSnapshot: snapshot)
+            trueOrderForGroupOf: dragged)
+        return Output(
+            items: items, strip: strip, itemSnapshot: snapshot,
+            order: dragOrder == nil && order != settings.order ? order : nil)
     }
 
     /// Rule 25 with `callsAtTop` off: a `call` status asking for the top is placed as `keep`,

@@ -159,7 +159,7 @@ struct StripRootView: View {
                         onFrameChange: { [state] id, frame in state.itemFrames[id] = frame },
                         announcementsWhileShared: state.isScreenShared ? state.announcementsAllowedWhileShared : nil)
                         .layoutValue(key: SmallCell.self, value: item.isSmall)
-                        .layoutValue(key: SmallRunStart.self, value: item.startsTail)
+                        .layoutValue(key: SmallRunStart.self, value: item.startsGroup)
                         .transition(itemTransition)
                 }
             }
@@ -178,7 +178,7 @@ struct StripRootView: View {
                     .fill(Color.black.opacity(0.001))
             }
         }
-        // Nothing to show (an empty Space with other Spaces hidden): no empty pill either.
+        // Nothing to show (no window anywhere): no empty pill either.
         .opacity(state.stripIsEmpty ? 0 : 1)
         .contextMenu { stripMenu }
         // The loose windows hang above or below the strip as an overlay, so the strip itself

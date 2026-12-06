@@ -4,8 +4,8 @@
 import Foundation
 
 /// How strongly a status claims a place in the strip.
-/// `normal` changes only the look, `keep` exempts the app's item from the `maxRecent` cut and
-/// gives an app without windows a status item (rules 21, 22), `top` moves the app's item into
+/// `normal` changes only the look, `keep` keeps the app's item large and gives an app without
+/// windows a status item (rules 21, 22), `top` moves the app's item into
 /// the live section (rule 20). Ordered `normal < keep < top`.
 public enum StatusProminence: String, Sendable, Hashable, Codable, CaseIterable, Comparable {
     case normal

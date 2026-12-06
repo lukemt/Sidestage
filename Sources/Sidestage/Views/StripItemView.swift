@@ -101,23 +101,9 @@ struct StripItemView: View {
         .accessibilityAddTraits(model.isActive ? [.isButton, .isSelected] : .isButton)
         .contextMenu {
             if model.fullScreenTitle == nil && !model.isStatusItem {
-                // Rule 20: no pinning or moving while the item is live.
-                Button(model.isPinned ? "Unpin" : "Pin") { handler?.togglePin(itemID: model.id) }
-                    .disabled(model.isLive)
-                if model.isPinned && !model.isLive {
-                    Button("Move Up") { handler?.moveUp(itemID: model.id) }
-                        .disabled(!model.canMoveUp)
-                    Button("Move Down") { handler?.moveDown(itemID: model.id) }
-                        .disabled(!model.canMoveDown)
-                }
-                // Rule 9a: exempt this pin from shrinking.
-                if model.showsFullSizeToggle && !model.isLive {
-                    Toggle(
-                        "Keep Full Size",
-                        isOn: Binding(
-                            get: { model.keepsFullSize },
-                            set: { _ in handler?.toggleFullSize(itemID: model.id) }))
-                }
+                // Rule 11: the two pins. Rule 20: no pinning while the item is live.
+                pinToggle("Keep in Strip", .small)
+                pinToggle("Keep Large", .large)
                 Divider()
             }
             if let allowed = announcementsWhileShared {
@@ -127,6 +113,17 @@ struct StripItemView: View {
             Button("Settings…") { handler?.openSettings() }
             Button("Quit Sidestage") { handler?.quit() }
         }
+    }
+
+    /// Pins the item's key at `level`; turning the set one off unpins it.
+    private func pinToggle(_ title: String, _ level: PinLevel) -> some View {
+        Toggle(
+            title,
+            isOn: Binding(
+                get: { model.pin == level },
+                set: { handler?.setPin(itemID: model.id, level: $0 ? level : nil) })
+        )
+        .disabled(model.isLive)
     }
 
     private var label: String {

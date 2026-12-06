@@ -67,37 +67,27 @@ struct StripItemViewModel: Identifiable, Equatable {
     let isActive: Bool
     /// Rule 6: draw the "stack" treatment.
     let hasMultiWindowLook: Bool
-    /// In the pinned section (context menu shows "Unpin" and the move entries).
-    let isPinned: Bool
-    /// Pinned items only: a visible pinned item exists above / below this one.
-    let canMoveUp: Bool
-    let canMoveDown: Bool
+    /// Rule 11: what the key is pinned to, if it is (the context menu's two toggles).
+    var pin: PinLevel? = nil
     /// Set when every window of the item is on another Space: the desktop number, or a
     /// full-screen glyph. The item is drawn dimmed with this badge; a click goes there.
     var elsewhereBadge: String? = nil
-    /// First pinned item of another Space's group: a section gap is drawn above it.
+    /// First item of a further group: a section gap is drawn above it.
     var startsGroup: Bool = false
     /// Layers of the multi-window pile: 2 for exactly two windows, else 3.
     var pileLayers: Int = 3
     /// Rule 18: set (possibly empty) for a full-screen window item — the window title. Such an
     /// item is drawn as an icon on a small screen and cannot be pinned.
     var fullScreenTitle: String? = nil
-    /// Rule 20: in the live section; cannot be pinned, unpinned or moved meanwhile.
+    /// Rule 20: in the live section; cannot be pinned or unpinned meanwhile.
     var isLive: Bool = false
     /// Rule 22: a status item (an app without windows); drawn as its plain icon.
     var isStatusItem: Bool = false
     /// Rule 23: the status look of each app, in the same order as `icons`; empty or nil where
     /// an app has no status (or one that changes nothing).
     var looks: [StatusLook?] = []
-    /// Rule 9a: an idle item drawn as a half-size icon, two per row.
+    /// Rule 9a: drawn as a half-size icon, two per line.
     var isSmall: Bool = false
-    /// Rule 10: the first item of a desktop group's recency tail; a small one never shares a
-    /// line with the pinned item above it.
-    var startsTail: Bool = false
-    /// Rule 9a: the context menu offers "Keep Full Size" (pinned item, shrinking on) …
-    var showsFullSizeToggle: Bool = false
-    /// … and this is its state.
-    var keepsFullSize: Bool = false
 
     /// The look of the app at `index`, if any.
     func look(at index: Int) -> StatusLook? {
@@ -119,12 +109,8 @@ struct LooseItemViewModel: Identifiable, Equatable {
 protocol StripActionHandler: AnyObject {
     /// Primary click on an item. `anchor` is the item's frame in `StripLayout.coordinateSpaceName`.
     func click(itemID: String, anchor: CGRect)
-    /// Pin when unpinned, unpin when pinned.
-    func togglePin(itemID: String)
-    func moveUp(itemID: String)
-    func moveDown(itemID: String)
-    /// Rule 9a: exempt a pinned item from shrinking, or allow it again.
-    func toggleFullSize(itemID: String)
+    /// Rule 11: pin the item's key at `level`, or unpin it with nil.
+    func setPin(itemID: String, level: PinLevel?)
     /// Click on a loose window item (rule 17).
     func clickLoose(itemID: String)
     /// Click on the Accessibility warning item.
@@ -141,8 +127,9 @@ protocol StripActionHandler: AnyObject {
 @MainActor
 @Observable
 final class StripViewState {
-    /// Rule 20: the live section, above the pinned items.
+    /// Rule 20: the live section, above the groups.
     var live: [StripItemViewModel] = []
+    /// Rule 9: the groups, one after the other, in the order they are drawn.
     var pinned: [StripItemViewModel] = []
     /// Icon edge length in points (settings.iconSize, clamped to `StripLayout.iconSizeRange`).
     var iconSize: Double = SidestageSettings.defaultIconSize
