@@ -27,16 +27,49 @@ final class WebAppAudioProbe {
     }
 
     private var entries: [pid_t: Entry] = [:]
+    /// Marked titles seen while no browser played: Chrome leaves the mark on a window that was
+    /// paused out of sight (seen on a full-screen web app window). They do not count until
+    /// the title changes.
+    private var stale: [pid_t: Set<String>] = [:]
+    private var lastAsked = Date()
+    private var staleIsRead = false
+    /// Silence after which a mark is taken as left over (Chrome itself drops it after ~2 s).
+    static let staleAfter: TimeInterval = 5
+
+    /// True once per silence, when it has lasted long enough to read the leftover marks.
+    var wantsStaleReading: Bool {
+        !staleIsRead && Date().timeIntervalSince(lastAsked) >= Self.staleAfter
+    }
+
+    /// Remembers the marks that are there although nobody plays. Tried again on the next
+    /// reading when not every app could be looked at.
+    func readStale(among pids: [pid_t]) {
+        guard let marked = markedTitles(among: pids) else { return }
+        stale = marked
+        staleIsRead = true
+    }
 
     /// The pids among `pids` with a window marked as playing sound; nil while some of them
     /// have not been looked at yet (the next readings get to them). Without the Accessibility
     /// grant the answer is empty.
     func audible(among pids: [pid_t]) -> Set<pid_t>? {
-        guard AX.isTrusted, !pids.isEmpty else { return [] }
+        lastAsked = Date()
+        staleIsRead = false
+        return markedTitles(among: pids).map { Self.audible(marked: $0, stale: stale) }
+    }
+
+    /// The pids with a marked title that is not a leftover.
+    nonisolated static func audible(marked: [pid_t: Set<String>], stale: [pid_t: Set<String>]) -> Set<pid_t> {
+        Set(marked.filter { !$0.value.subtracting(stale[$0.key] ?? []).isEmpty }.keys)
+    }
+
+    /// Per pid the window titles carrying the mark; nil while some apps are not scanned yet.
+    private func markedTitles(among pids: [pid_t]) -> [pid_t: Set<String>]? {
+        guard AX.isTrusted, !pids.isEmpty else { return [:] }
         let windows = Self.windowIDsByPID(Set(pids))
         entries = entries.filter { pids.contains($0.key) }
         var scans = 0
-        var result = Set<pid_t>()
+        var result: [pid_t: Set<String>] = [:]
         var complete = true
         for pid in pids {
             let ids = windows[pid] ?? []
@@ -48,10 +81,10 @@ final class WebAppAudioProbe {
                 scans += 1
                 entries[pid] = Entry(windowIDs: ids, titled: Self.titledElements(pid: pid, windowIDs: ids))
             }
-            let marked = entries[pid]?.titled.contains {
-                Self.isAudible(title: AX.string($0, kAXTitleAttribute as String) ?? "")
-            }
-            if marked == true { result.insert(pid) }
+            let marked = (entries[pid]?.titled ?? [])
+                .compactMap { AX.string($0, kAXTitleAttribute as String) }
+                .filter(Self.isAudible(title:))
+            if !marked.isEmpty { result[pid] = Set(marked) }
         }
         return complete ? result : nil
     }

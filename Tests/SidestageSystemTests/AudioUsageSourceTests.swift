@@ -75,6 +75,18 @@ struct MicOwnerWalkTests {
         #expect(usage == AudioUsage(input: ["com.hnc.Discord"]))
         #expect(calls == [520, 510, 600])
     }
+    /// From the log: a paused full-screen YouTube window kept "Audio playing" and lit up
+    /// with the browser window that really played.
+    @Test func aMarkLeftOverFromSilenceDoesNotCount() {
+        let old = "AI News - YouTube - Audio playing - Your Chrome"
+        let marked: [pid_t: Set<String>] = [1: ["Tantra - Audio playing - Google Chrome"], 2: [old]]
+        #expect(WebAppAudioProbe.audible(marked: marked, stale: [2: [old]]) == [1])
+        #expect(WebAppAudioProbe.audible(marked: marked, stale: [:]) == [1, 2])
+        // Another video in the same app counts again.
+        #expect(WebAppAudioProbe.audible(marked: [2: [old, "New - Audio playing"]], stale: [2: [old]]) == [2])
+        let running: [AppID: pid_t] = ["com.google.Chrome": 1, "com.google.Chrome.app.yt": 2, "com.spotify.client": 4]
+        #expect(S.webAppFamilies(running) == [1, 2])
+    }
     @Test func webAppsStandInForTheirBrowserWhenMarked() {
         let chrome = "com.google.Chrome", youtube = "com.google.Chrome.app.yt", gmail = "com.google.Chrome.app.gm"
         let running: [AppID: pid_t] = [chrome: 1, youtube: 2, gmail: 3, "com.spotify.client": 4]

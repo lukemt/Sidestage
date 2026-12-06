@@ -77,7 +77,7 @@ public final class SystemAudioUsageSource: AudioUsageSource {
     /// One fresh reading, without notifying anyone.
     public func currentUsage() -> AudioUsage {
         var usage = Self.usage(in: reader(), resolve: resolver)
-        if !usage.output.isEmpty { usage.output = refineOutput(usage.output) }
+        usage.output = refineOutput(usage.output)
         return usage
     }
 
@@ -148,10 +148,24 @@ public final class SystemAudioUsageSource: AudioUsageSource {
     public static func liveRefiner() -> Refiner {
         let probe = WebAppAudioProbe()
         return { output in
+            guard !output.isEmpty || probe.wantsStaleReading else { return output }
             var running: [AppID: pid_t] = [:]
             for (pid, app) in AppIdentity.eligibleAppsByPID() { running[AppIdentity.appID(for: app)] = pid }
-            return attributeToWebApps(output, runningApps: running, audible: { probe.audible(among: $0) })
+            let result = attributeToWebApps(output, runningApps: running, audible: { probe.audible(among: $0) })
+            if probe.wantsStaleReading { probe.readStale(among: webAppFamilies(running).sorted()) }
+            return result
         }
+    }
+
+    /// The pids of all web apps with a running browser, and of those browsers.
+    nonisolated static func webAppFamilies(_ runningApps: [AppID: pid_t]) -> Set<pid_t> {
+        var result = Set<pid_t>()
+        for (id, pid) in runningApps {
+            guard let range = id.range(of: ".app."), let browser = runningApps[String(id[..<range.lowerBound])]
+            else { continue }
+            result.formUnion([pid, browser])
+        }
+        return result
     }
 
     /// Walks from `pid` up the parent chain (at most `maxHops` parents) to the first process
