@@ -56,6 +56,16 @@ final class StripModel: StripActionHandler {
     @ObservationIgnored private var settleDeadline: Date?
     /// Rule 13a: the Spaces the user hid the strip on.
     @ObservationIgnored private var hiddenSpaces: Set<SpaceID> = []
+    /// Rule 11a: the drag in progress.
+    @ObservationIgnored private var dragSession: DragSession?
+    @ObservationIgnored private var dragEndedAt: Date?
+
+    /// Rule 11a: the item being dragged and the order as dragged so far.
+    private struct DragSession {
+        var itemID: String
+        var key: ItemKey
+        var order: [ItemKey]
+    }
 
     private struct StripSig: Equatable {
         var key: ItemKey
@@ -315,6 +325,9 @@ final class StripModel: StripActionHandler {
     }
 
     private func apply(_ snap: SystemSnapshot, endsSettling: Bool = true) {
+        // Rule 11a: while an item is dragged nothing changes by itself under the pointer. The
+        // system is read again when the drag ends.
+        if dragSession != nil, snap != snapshot { return }
         // Whatever is published ends any settle cycle in progress; a stale deadline would let
         // the next mid-swap sample through.
         if endsSettling {
@@ -326,8 +339,15 @@ final class StripModel: StripActionHandler {
             log.write("STAGEMANAGER enabled=\(snap.stageManagerEnabled)")
         }
         snapshot = snap
-        let output = engine.update(
-            snapshot: snap, settings: settings.settings, statuses: statusCenter.resolved)
+        var output = engine.update(
+            snapshot: snap, settings: settings.settings, statuses: statusCenter.resolved,
+            order: dragSession?.order, dragged: dragSession?.itemID)
+        // A status took the dragged item away (into the live section, or out of the strip).
+        if let session = dragSession, !output.strip.items.contains(where: { $0.id == session.itemID }) {
+            finishDrag()
+            output = engine.update(
+                snapshot: snap, settings: settings.settings, statuses: statusCenter.resolved)
+        }
         strip = output.strip
         // Rule 11: keys seen for the first time have their place now; remember it.
         if let order = output.order { settings.saveOrder(order) }
@@ -610,6 +630,9 @@ final class StripModel: StripActionHandler {
     // MARK: Click handling
 
     func click(itemID: String, anchor: CGRect) {
+        // Rule 11a: letting go of a dragged item is no click.
+        if dragSession != nil { return }
+        if let ended = dragEndedAt, Date().timeIntervalSince(ended) < 0.3 { return }
         // The snapshot can be stale (stage switches inside Stage Manager fire no notification),
         // but a sample taken during a swap animation is worse than a stale one: it would replace
         // the clicked item before the click is resolved.
@@ -807,6 +830,73 @@ final class StripModel: StripActionHandler {
         guard let key = key(of: itemID) else { return }
         log.write("PIN \(key) \(level?.rawValue ?? "off")")
         settings.setPin(key, level)
+    }
+
+    // MARK: Drag (rule 11a)
+
+    func drag(itemID: String, from start: CGPoint, to location: CGPoint) {
+        if dragSession == nil {
+            // Only an app item below the live section has a place to change.
+            guard strip.items.contains(where: { $0.id == itemID }), let key = key(of: itemID) else { return }
+            dragSession = DragSession(itemID: itemID, key: key, order: settings.settings.order)
+            state.dragOrigin = state.itemFrames[itemID] ?? CGRect(origin: start, size: .zero)
+            state.dragTranslation = .zero
+            state.draggedID = itemID
+            log.write("DRAG \(key) lifted")
+            // Its group now shows the order as it is, every small item at its own place.
+            reapply()
+        }
+        guard let session = dragSession, session.itemID == itemID else { return }
+        state.dragTranslation = CGSize(width: location.x - start.x, height: location.y - start.y)
+        guard let slots = dragSlots(for: session),
+              let move = DragTarget.move(pointer: location, dragged: session.key, slots: slots)
+        else { return }
+        let order = move.after
+            ? ItemOrder.moving(session.key, after: move.anchor, in: session.order)
+            : ItemOrder.moving(session.key, before: move.anchor, in: session.order)
+        guard order != session.order else { return }
+        dragSession?.order = order
+        reapply()
+    }
+
+    func endDrag() {
+        guard dragSession != nil else { return }
+        finishDrag()
+        reapply()
+        // Whatever the system did meanwhile.
+        scheduleRefresh(after: 0)
+    }
+
+    /// Ends the drag and stores the order it made. The caller recomposes.
+    private func finishDrag() {
+        guard let session = dragSession else { return }
+        dragSession = nil
+        dragEndedAt = Date()
+        state.draggedID = nil
+        state.dragTranslation = .zero
+        let moved = session.order != settings.settings.order
+        log.write("DRAG \(session.key) dropped\(moved ? "" : " in place")")
+        if moved { settings.saveOrder(session.order) }
+    }
+
+    /// The group of the dragged item as it is drawn right now, one slot per key; nil while the
+    /// views have not been laid out for the order shown (their frames are from the one before).
+    private func dragSlots(for session: DragSession) -> [DragTarget.Slot]? {
+        guard let index = strip.items.firstIndex(where: { $0.id == session.itemID }) else { return nil }
+        let group = strip.items[strip.groupRange(containing: index)]
+        let frames = group.compactMap { state.itemFrames[$0.id] }
+        guard frames.count == group.count, DragTarget.inReadingOrder(frames) else { return nil }
+        var slots: [DragTarget.Slot] = []
+        for (item, frame) in zip(group, frames) {
+            let key = item.appGroup?.key ?? item.fullScreen.map { ItemKey($0.appID) } ?? ItemKey(item.id)
+            if let last = slots.indices.last, slots[last].key == key {
+                slots[last].frame = slots[last].frame.union(frame)
+                slots[last].isSmall = false
+            } else {
+                slots.append(DragTarget.Slot(key: key, frame: frame, isSmall: strip.smallItems.contains(item.id)))
+            }
+        }
+        return slots
     }
 
     // MARK: App actions

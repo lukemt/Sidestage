@@ -89,6 +89,9 @@ struct StripItemViewModel: Identifiable, Equatable {
     /// Rule 9a: drawn as a half-size icon, two per line.
     var isSmall: Bool = false
 
+    /// Rule 11a: an app item below the live section can be dragged to another place.
+    var isDraggable: Bool { !isLive && !isStatusItem && fullScreenTitle == nil }
+
     /// The look of the app at `index`, if any.
     func look(at index: Int) -> StatusLook? {
         looks.indices.contains(index) ? looks[index] : nil
@@ -111,6 +114,11 @@ protocol StripActionHandler: AnyObject {
     func click(itemID: String, anchor: CGRect)
     /// Rule 11: pin the item's key at `level`, or unpin it with nil.
     func setPin(itemID: String, level: PinLevel?)
+    /// Rule 11a: the pointer drags an item; both points are in `StripLayout.coordinateSpaceName`,
+    /// `start` where the drag began. Called for every pointer move.
+    func drag(itemID: String, from start: CGPoint, to location: CGPoint)
+    /// Rule 11a: the drag ended or was cancelled.
+    func endDrag()
     /// Click on a loose window item (rule 17).
     func clickLoose(itemID: String)
     /// Click on the Accessibility warning item.
@@ -156,6 +164,13 @@ final class StripViewState {
     /// The user hid the strip on this desktop with its handle (rule 13a): only the tab that
     /// brings it back is drawn.
     var isCollapsed: Bool = false
+
+    /// Rule 11a: the item being dragged. It is drawn as a gap; a copy follows the pointer.
+    var draggedID: String?
+    /// Rule 11a: the dragged item's frame when it was lifted, and how far the pointer has
+    /// moved since. Read by the drag overlay only, so a pointer move redraws nothing else.
+    var dragOrigin: CGRect = .zero
+    var dragTranslation: CGSize = .zero
 
     @ObservationIgnored weak var handler: StripActionHandler?
     /// Frame of every drawn strip item by id, in `StripLayout.coordinateSpaceName` (top-left

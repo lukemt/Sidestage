@@ -131,6 +131,8 @@ struct StripRootView: View {
         // bounds, even when the panel is temporarily taller than the content.
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .coordinateSpace(.named(StripLayout.coordinateSpaceName))
+        // Rule 11a: the copy of a dragged item, in the same coordinates as the item frames.
+        .overlay(alignment: .topLeading) { DragOverlayView(state: state) }
         .animation(.spring(response: 0.35, dampingFraction: 0.82), value: layoutKey)
         // Also moves the neighbours of the active item when it needs room for its highlight.
         .animation(.easeInOut(duration: 0.22), value: activeKey)
@@ -157,7 +159,8 @@ struct StripRootView: View {
                         otherSpaceOpacity: state.otherSpaceOpacity,
                         showsSpaceNumber: state.showsSpaceNumbers,
                         onFrameChange: { [state] id, frame in state.itemFrames[id] = frame },
-                        announcementsWhileShared: state.isScreenShared ? state.announcementsAllowedWhileShared : nil)
+                        announcementsWhileShared: state.isScreenShared ? state.announcementsAllowedWhileShared : nil,
+                        isDragged: state.draggedID == item.id, dragActive: state.draggedID != nil)
                         .layoutValue(key: SmallCell.self, value: item.isSmall)
                         .layoutValue(key: SmallRunStart.self, value: item.startsGroup)
                         .transition(itemTransition)
@@ -187,6 +190,34 @@ struct StripRootView: View {
             looseColumn
                 .alignmentGuide(.top) { $0.height + looseDistance }
                 .alignmentGuide(.bottom) { _ in -looseDistance }
+        }
+    }
+}
+
+/// Rule 11a: the dragged item's copy, following the pointer above the strip. The only view that
+/// reads the pointer position, so a pointer move redraws this and nothing else.
+struct DragOverlayView: View {
+    let state: StripViewState
+
+    var body: some View {
+        if let id = state.draggedID, let item = state.items.first(where: { $0.id == id }) {
+            let origin = state.dragOrigin
+            // Sideways it stays inside the strip, where the panel ends.
+            let x = min(
+                max(origin.minX + state.dragTranslation.width, 0),
+                max(StripLayout.panelWidth(iconSize: state.iconSize) - origin.width, 0))
+            StripItemView(
+                model: item, iconSize: state.iconSize, handler: nil, iconGap: state.itemSpacing,
+                otherSpaceOpacity: state.otherSpaceOpacity, showsSpaceNumber: state.showsSpaceNumbers,
+                dragActive: true)
+                .shadow(color: .black.opacity(0.35), radius: 5, y: 2)
+                .scaleEffect(1.06)
+                .frame(width: origin.width, height: origin.height)
+                .position(x: x + origin.width / 2, y: origin.midY + state.dragTranslation.height)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+                // It follows the pointer exactly, also in the moment the items below reorder.
+                .transaction { $0.animation = nil }
         }
     }
 }

@@ -122,6 +122,26 @@ windows never seen on the current Space (only if the cache proves too thin).
     bundle id are not kept.
     **Pins**: a key can be pinned to "Keep in Strip" (never hidden) or "Keep Large" (never
     small) from the context menu (`pins`). A pin says nothing about the place.
+11a. **Dragging** changes the fixed order, and nothing else does. The strip normally shows
+    the order compacted (rule 9a moves small items together), so a small item often does not
+    stand at its true place, and a drop there could not say where it should go. Therefore:
+    - Lifting an item (pointer moved 4 pt with the button down; less is a click) switches its
+      group to the **true order**: every item at its own place, two small ones on one line only
+      when they are neighbours in the order. Other groups stay compact. The item leaves a gap
+      and a copy of it follows the pointer.
+    - When the pointer passes the centre of another item of the group, the dragged item moves
+      to that item's other side: above or below a large item; for a small one, left or right
+      of its centre while the pointer is on its line. The gap moves along. Hidden items in
+      between keep their neighbours: the dragged key is placed directly next to the item
+      passed. Sizes do not change while dragging.
+    - Letting go stores the order once and the group moves together again, so a small item can
+      end up drawn elsewhere than dropped; its place in the order is where it was dropped.
+
+    A drag stays inside its group: it cannot take a window to another desktop. There is one
+    list, so with groups the new order of two apps holds in every group that has both. Live
+    items, full-screen items (they follow their app), status items and loose items cannot be
+    dragged. While an item is dragged the system is not read, so nothing changes by itself
+    under the pointer; a dragged item that goes live is let go.
 12. **Windows on other Spaces**: an item with no stage on the current Space is drawn at
     `otherSpaceOpacity` with a badge (`showSpaceNumbers`): the number of its desktop, or an
     arrow when its windows are on several. An app whose windows here are all minimized gets
@@ -148,7 +168,7 @@ windows never seen on the current Space (only if the cache proves too thin).
     With groups it stands at the place of its Space in the Mission Control order (rule 9);
     full-screen windows next to each other form one group. It is large while its Space is the
     current one and small otherwise, is never hidden, uses no place of rule 9a and cannot be
-    pinned. A click goes to the window. Off: a full-screen window is a window on another Space
+    pinned or dragged. A click goes to the window. Off: a full-screen window is a window on another Space
     like any other (rules 6, 12, 15).
 
 ### Loose windows
@@ -178,7 +198,7 @@ windows never seen on the current Space (only if the cache proves too thin).
     other desktops leave their groups and return to their places when the status ends (same
     item id, so it slides). An app that is full screen only goes there with its full-screen
     item. Order: start of the status, oldest first. Live items use no place of rule 9a and
-    cannot be pinned.
+    cannot be pinned or dragged.
 21. `keep`: the item stays at its place and is large for as long as the status lasts
     (rule 9a). A `normal` status changes the look only.
 22. An app with a `keep` or `top` status and no window gets a **status item** in the live

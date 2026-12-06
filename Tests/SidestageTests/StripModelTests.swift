@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import SidestageCore
 import SidestageSystem
+import SwiftUI
 import Testing
 
 @testable import Sidestage
@@ -621,6 +622,188 @@ struct StripModelTests {
         // The full-screen window is a window of its Space: A has an item there too (rule 9).
         #expect(rig.model.state.items.map(\.id) == ["app:A@1", "app:B@1", "app:A@5", "app:C@2"])
         #expect(rig.model.state.items.first?.hasMultiWindowLook == false)
+        rig.model.stop()
+    }
+
+    // MARK: Drag (rule 11a)
+
+    /// Desktop 1: A (active), B, C; desktop 2: D. The fixed order is A, B, C, D.
+    private func dragRig() -> Rig {
+        let rig = Rig()
+        rig.inventory.windows = [
+            rig.win(1, "A", order: 0), rig.win(2, "B", order: 1), rig.win(3, "C", order: 2),
+            rig.win(4, "D", order: 0, space: 2),
+        ]
+        rig.reader.active = [1]
+        rig.reader.parked = [[2], [3]]
+        rig.front.order = ["A", "B", "C", "D"]
+        rig.model.refresh()
+        return rig
+    }
+
+    /// Lays the ids out as one column of 50 pt lines, as the views would report it.
+    private func layOut(_ rig: Rig, _ ids: [String]) {
+        var frames: [String: CGRect] = [:]
+        for (index, id) in ids.enumerated() {
+            frames[id] = CGRect(x: 0, y: CGFloat(index) * 50, width: 64, height: 50)
+        }
+        rig.model.state.itemFrames = frames
+    }
+
+    private func ids(_ rig: Rig) -> [String] { rig.model.state.items.map(\.id) }
+
+    @Test func draggingAnItemChangesTheOrderAndSavesItOnce() {
+        let rig = dragRig()
+        let start = ["app:A@1", "app:B@1", "app:C@1", "app:D@2"]
+        #expect(ids(rig) == start)
+        #expect(rig.model.state.items.map(\.isDraggable) == [true, true, true, true])
+        layOut(rig, start)
+        var settingsChanges = 0
+        rig.settings.addObserver { _ in settingsChanges += 1 }
+
+        // Lifted: nothing moves yet.
+        rig.model.drag(itemID: "app:A@1", from: CGPoint(x: 30, y: 25), to: CGPoint(x: 30, y: 30))
+        #expect(rig.model.state.draggedID == "app:A@1")
+        #expect(rig.model.state.dragOrigin == CGRect(x: 0, y: 0, width: 64, height: 50))
+        #expect(rig.model.state.dragTranslation == CGSize(width: 0, height: 5))
+        #expect(ids(rig) == start)
+        // Past the centre of B: A goes after it.
+        rig.model.drag(itemID: "app:A@1", from: CGPoint(x: 30, y: 25), to: CGPoint(x: 30, y: 80))
+        #expect(ids(rig) == ["app:B@1", "app:A@1", "app:C@1", "app:D@2"])
+        // The views have not laid the new order out yet: their frames are not used.
+        rig.model.drag(itemID: "app:A@1", from: CGPoint(x: 30, y: 25), to: CGPoint(x: 30, y: 140))
+        #expect(ids(rig) == ["app:B@1", "app:A@1", "app:C@1", "app:D@2"])
+        layOut(rig, ids(rig))
+        rig.model.drag(itemID: "app:A@1", from: CGPoint(x: 30, y: 25), to: CGPoint(x: 30, y: 140))
+        #expect(ids(rig) == ["app:B@1", "app:C@1", "app:A@1", "app:D@2"])
+        // The drag stays in its desktop's group: D on desktop 2 is no neighbour to pass.
+        layOut(rig, ids(rig))
+        rig.model.drag(itemID: "app:A@1", from: CGPoint(x: 30, y: 25), to: CGPoint(x: 30, y: 190))
+        #expect(ids(rig) == ["app:B@1", "app:C@1", "app:A@1", "app:D@2"])
+        // Nothing is stored before the item is let go.
+        #expect(rig.settings.settings.order.map(\.rawValue) == ["A", "B", "C", "D"])
+
+        rig.model.endDrag()
+        #expect(rig.model.state.draggedID == nil)
+        #expect(rig.settings.settings.order.map(\.rawValue) == ["B", "C", "A", "D"])
+        #expect(settingsChanges == 0)
+        #expect(ids(rig) == ["app:B@1", "app:C@1", "app:A@1", "app:D@2"])
+        rig.model.stop()
+    }
+
+    @Test func aDragIsNoClickAndTheSystemWaits() async {
+        let rig = dragRig()
+        layOut(rig, ids(rig))
+        rig.model.drag(itemID: "app:B@1", from: CGPoint(x: 30, y: 75), to: CGPoint(x: 30, y: 80))
+        // A window opens meanwhile: the strip stands still under the pointer.
+        rig.inventory.windows.append(rig.win(5, "E", order: 3))
+        rig.reader.parked = [[2], [3], [5]]
+        rig.model.refresh()
+        #expect(ids(rig) == ["app:A@1", "app:B@1", "app:C@1", "app:D@2"])
+        // No click while dragging, and none from letting go.
+        rig.model.click(itemID: "app:B@1", anchor: .zero)
+        rig.model.endDrag()
+        rig.model.click(itemID: "app:B@1", anchor: .zero)
+        await rig.model.lastActionTask?.value
+        #expect(rig.activator.activated.isEmpty)
+        // Let go where it was: nothing to store, and the system is read again.
+        #expect(rig.settings.settings.order.map(\.rawValue) == ["A", "B", "C", "D"])
+        rig.model.refresh()
+        #expect(ids(rig) == ["app:A@1", "app:B@1", "app:C@1", "app:E@1", "app:D@2"])
+        rig.model.stop()
+    }
+
+    @Test func aLiftedItemsGroupShowsItsTrueOrder() {
+        let rig = Rig()
+        rig.settings.settings.largeCount = 2
+        rig.settings.settings.smallCount = 2
+        rig.settings.saveOrder(["A", "B", "C", "D"].map { ItemKey($0) })
+        rig.inventory.windows = (1...4).map { rig.win(WindowID($0), ["A", "B", "C", "D"][$0 - 1], order: $0) }
+        rig.reader.active = [1]
+        rig.reader.parked = [[2], [3], [4]]
+        rig.front.order = ["A", "C", "B", "D"]
+        rig.model.refresh()
+        // A and C are large; B and D share a line between them.
+        let compact = ["app:A@1", "app:B@1", "app:D@1", "app:C@1"]
+        #expect(ids(rig) == compact)
+        #expect(rig.model.state.items.map(\.isSmall) == [false, true, true, false])
+        rig.model.drag(itemID: "app:C@1", from: CGPoint(x: 30, y: 100), to: CGPoint(x: 30, y: 105))
+        #expect(ids(rig) == ["app:A@1", "app:B@1", "app:C@1", "app:D@1"])
+        // Sizes do not change while dragging.
+        #expect(rig.model.state.items.map(\.isSmall) == [false, true, false, true])
+        rig.model.endDrag()
+        #expect(ids(rig) == compact)
+        #expect(rig.settings.settings.order.map(\.rawValue) == ["A", "B", "C", "D"])
+        rig.model.stop()
+    }
+
+    @Test func liveAndFullScreenItemsCannotBeDragged() {
+        let rig = dragRig()
+        rig.inventory.windows.append(
+            WindowInfo(id: 9, appID: "A", appName: "A", spaceID: 5, spaceKind: .fullscreen, order: 0))
+        rig.model.refresh()
+        rig.model.statusCenter.set(call(.top), for: "B", source: .mic)
+        layOut(rig, (rig.model.state.live + rig.model.state.items).map(\.id))
+        let flags = Dictionary(uniqueKeysWithValues: (rig.model.state.live + rig.model.state.items).map { ($0.id, $0.isDraggable) })
+        #expect(flags == ["app:B@1": false, "app:A@1": true, "app:C@1": true, "fullscreen:9": false, "app:D@2": true])
+        for id in ["app:B@1", "fullscreen:9", "app:Z@1"] {
+            rig.model.drag(itemID: id, from: .zero, to: CGPoint(x: 0, y: 300))
+            #expect(rig.model.state.draggedID == nil)
+        }
+        // A dragged item that goes live is let go; what was dragged so far is kept.
+        rig.model.drag(itemID: "app:C@1", from: CGPoint(x: 30, y: 125), to: CGPoint(x: 30, y: 60))
+        #expect(rig.model.state.draggedID == "app:C@1")
+        #expect(rig.model.state.items.map(\.id).prefix(2) == ["app:C@1", "app:A@1"])
+        rig.model.statusCenter.set(call(.top), for: "C", source: .mic)
+        #expect(rig.model.state.draggedID == nil)
+        #expect(rig.settings.settings.order.map(\.rawValue) == ["C", "A", "B", "D"])
+        rig.model.stop()
+    }
+
+    /// The whole way: mouse events on the hosted strip, the real layout, the model, the store.
+    @Test func draggingWithTheMouseReordersTheHostedStrip() async throws {
+        let rig = dragRig()
+        let host = NSHostingView(rootView: StripRootView(state: rig.model.state))
+        let window = NSPanel(
+            contentRect: NSRect(x: -4000, y: -4000, width: 64, height: 400),
+            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        window.contentView = host
+        window.orderFrontRegardless()
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(150))
+        /// `point` is in the strip's coordinate space (top-left origin).
+        func send(_ type: NSEvent.EventType, _ point: CGPoint) async throws {
+            let event = NSEvent.mouseEvent(
+                with: type, location: NSPoint(x: point.x, y: host.bounds.height - point.y), modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)
+            window.sendEvent(try #require(event))
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let frames = rig.model.state.itemFrames
+        let a = try #require(frames["app:A@1"])
+        let b = try #require(frames["app:B@1"])
+        let d = try #require(frames["app:D@2"])
+        // Down through its own group and on to the item of the other desktop.
+        var point = CGPoint(x: a.midX, y: a.midY)
+        try await send(.leftMouseDown, point)
+        while point.y < d.midY {
+            point.y += 4
+            try await send(.leftMouseDragged, point)
+        }
+        #expect(rig.model.state.draggedID == "app:A@1")
+        #expect(ids(rig) == ["app:B@1", "app:C@1", "app:A@1", "app:D@2"])
+        // And back up, just above the middle of the second line (where C stands now).
+        while point.y > b.midY - 6 {
+            point.y -= 4
+            try await send(.leftMouseDragged, point)
+        }
+        try await send(.leftMouseUp, point)
+        #expect(rig.model.state.draggedID == nil)
+        #expect(ids(rig) == ["app:B@1", "app:A@1", "app:C@1", "app:D@2"])
+        #expect(rig.settings.settings.order.map(\.rawValue) == ["B", "A", "C", "D"])
+        #expect(rig.activator.activated.isEmpty)
+        window.close()
         rig.model.stop()
     }
 

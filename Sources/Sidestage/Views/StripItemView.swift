@@ -20,6 +20,10 @@ struct StripItemView: View {
     /// Rule 28a: while the screen is shared, whether announcements are shown during this share
     /// (the context menu then offers the toggle); nil when the screen is not shared.
     var announcementsWhileShared: Bool? = nil
+    /// Rule 11a: this item is being dragged; here it is only the gap it left.
+    var isDragged = false
+    /// Rule 11a: some item is being dragged; nothing reacts to the pointer passing over it.
+    var dragActive = false
 
     /// Colour fades together with the opacity; at full opacity the item looks like any other.
     private var otherSpaceSaturation: Double {
@@ -28,6 +32,8 @@ struct StripItemView: View {
 
     @State private var hovering = false
     @State private var anchorFrame: CGRect = .zero
+    /// True while the drag gesture runs; falls back to false when it ends or is cancelled.
+    @GestureState private var dragging = false
 
     /// Edge length the icons are drawn at: `iconSize`, or the half-size icon of a small item
     /// (rule 9a), two of which fill one icon width.
@@ -59,7 +65,7 @@ struct StripItemView: View {
                 .opacity(model.elsewhereBadge == nil ? 1 : otherSpaceOpacity)
                 // Rule 23: a one-app item carries its look over the whole icon square.
                 .statusLayer(model.icons.count == 1 ? model.look(at: 0) : nil, side: iconSize)
-                .scaleEffect(hovering ? 1.08 : 1)
+                .scaleEffect(hovering && !dragActive ? 1.08 : 1)
                 .animation(.easeOut(duration: 0.12), value: hovering)
             if showsSpaceNumber, !model.isSmall, let badge = model.elsewhereBadge {
                 Text(badge)
@@ -84,6 +90,8 @@ struct StripItemView: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: model.isActive)
+        // Still there for the layout and for the gesture that drags it, but not to the eye.
+        .opacity(isDragged ? 0.001 : 1)
         .contentShape(Rectangle())
         .onGeometryChange(for: CGRect.self) { proxy in
             proxy.frame(in: .named(StripLayout.coordinateSpaceName))
@@ -94,6 +102,10 @@ struct StripItemView: View {
         .onDisappear { onFrameChange?(model.id, nil) }
         .onTapGesture {
             handler?.click(itemID: model.id, anchor: anchorFrame)
+        }
+        .gesture(model.isDraggable ? reorderGesture : nil)
+        .onChange(of: dragging) { _, isDragging in
+            if !isDragging { handler?.endDrag() }
         }
         .onHover { hovering = $0 }
         .help(label)
@@ -113,6 +125,15 @@ struct StripItemView: View {
             Button("Settings…") { handler?.openSettings() }
             Button("Quit Sidestage") { handler?.quit() }
         }
+    }
+
+    /// Rule 11a: moving the pointer 4 pt with the button down lifts the item; less is a click.
+    private var reorderGesture: some Gesture {
+        DragGesture(minimumDistance: 4, coordinateSpace: .named(StripLayout.coordinateSpaceName))
+            .updating($dragging) { _, state, _ in state = true }
+            .onChanged { value in
+                handler?.drag(itemID: model.id, from: value.startLocation, to: value.location)
+            }
     }
 
     /// Pins the item's key at `level`; turning the set one off unpins it.
