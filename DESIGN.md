@@ -237,8 +237,9 @@ windows never seen on the current Space (only if the cache proves too thin).
     itself: of the browser and its web apps, those with a window whose accessible title says
     that it plays sound get the status; with none saying so it is the browser's (a background
     tab, a browser language other than English). A title that still says so after 5 s in which
-    no browser played is a leftover and does not count until it changes (Chrome keeps the mark
-    on a window paused out of sight); the same video resumed there shows as the browser's. A web app in a call still shows as the
+    no browser played is a leftover (Chrome keeps the mark on a window paused out of sight): it
+    does not count next to a fresh one, and counts when it is the only one (the video was
+    resumed, its title is the same). A web app in a call still shows as the
     browser.
 26. **Local API**, setting `apiEnabled` (default on): HTTP on `127.0.0.1`, port `apiPort`
     (default 47600). Every request carries `Authorization: Bearer <token>`; the token is in

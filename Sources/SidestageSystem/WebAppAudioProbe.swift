@@ -58,9 +58,11 @@ final class WebAppAudioProbe {
         return markedTitles(among: pids).map { Self.audible(marked: $0, stale: stale) }
     }
 
-    /// The pids with a marked title that is not a leftover.
+    /// The pids with a marked title that is not a leftover. With nothing but leftovers they
+    /// count after all: somebody plays, and a video resumed in its window keeps its title.
     nonisolated static func audible(marked: [pid_t: Set<String>], stale: [pid_t: Set<String>]) -> Set<pid_t> {
-        Set(marked.filter { !$0.value.subtracting(stale[$0.key] ?? []).isEmpty }.keys)
+        let fresh = marked.filter { !$0.value.subtracting(stale[$0.key] ?? []).isEmpty }
+        return Set((fresh.isEmpty ? marked : fresh).keys)
     }
 
     /// Per pid the window titles carrying the mark; nil while some apps are not scanned yet.

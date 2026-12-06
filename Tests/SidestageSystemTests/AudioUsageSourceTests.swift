@@ -82,6 +82,8 @@ struct MicOwnerWalkTests {
         let marked: [pid_t: Set<String>] = [1: ["Tantra - Audio playing - Google Chrome"], 2: [old]]
         #expect(WebAppAudioProbe.audible(marked: marked, stale: [2: [old]]) == [1])
         #expect(WebAppAudioProbe.audible(marked: marked, stale: [:]) == [1, 2])
+        // The paused video is resumed and nothing else is marked: it is the one playing.
+        #expect(WebAppAudioProbe.audible(marked: [2: [old]], stale: [2: [old]]) == [2])
         // Another video in the same app counts again.
         #expect(WebAppAudioProbe.audible(marked: [2: [old, "New - Audio playing"]], stale: [2: [old]]) == [2])
         let running: [AppID: pid_t] = ["com.google.Chrome": 1, "com.google.Chrome.app.yt": 2, "com.spotify.client": 4]
