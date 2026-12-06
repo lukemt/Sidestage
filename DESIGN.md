@@ -138,7 +138,7 @@ windows never seen on the current Space (only if the cache proves too thin).
     one), and floating panels of any app (an incoming-call window of Telephone, for example),
     on whichever desktop they sit. Setting `showLooseWindows` (default on): every app with such
     a window gets one ghost item — a pale blue glowing outline with the app icon as light
-    inside, slowly drifting — above or below the strip (`looseWindowsPosition`, default
+    inside, standing still — above or below the strip (`looseWindowsPosition`, default
     `top`), at the section gap from it. The items are an overlay: the strip keeps its place
     and size. A click brings the app's front loose window forward (for Sidestage: opens
     Settings). Raising a floating panel on another desktop does not switch desktop (log:
