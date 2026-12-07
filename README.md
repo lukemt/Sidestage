@@ -1,6 +1,6 @@
 # Sidestage
 
-A vertical strip of app icons on the left screen edge of macOS. Every app has a fixed place
+A strip of app icons at a screen edge of macOS, a column on the left by default. Every app has a fixed place
 in it, like in the Dock, so you find it without looking. What you used last decides only how
 large an icon is: the latest ones are large, the next ones small, the rest are hidden until
 you use them again.
@@ -40,7 +40,7 @@ To update, pull and run `scripts/run.sh` again.
 
 ## What it shows
 
-- **A fixed place for every app.** A new app is added at the bottom; you change the order by
+- **A fixed place for every app.** A new app is added at the end; you change the order by
   dragging. On first launch the order starts with the apps of your Dock.
 - **Large, small, hidden.** The 6 items you used last are large, the next 6 are half-size
   icons, two per line, and the rest are hidden (both numbers are in Settings). The app you
@@ -80,16 +80,17 @@ desktop. It slides back when the pointer leaves it.
 - Right-click an item and choose "Keep in Strip" so that it is never hidden, or "Keep Large"
   so that it never shrinks.
 - Right-click the strip for Settings and Quit.
-- Click the small grey arrow at the bottom of the strip to hide it on the current desktop;
+- Click the small grey arrow at the end of the strip to hide it on the current desktop;
   other desktops keep their strip. A hidden strip slides out while the pointer is at its
   screen edge. To keep it, click the arrow again, or the small tab left at the edge.
 
 Settings cover the number of large and small items, grouping by desktop, icon size, gaps,
-background, the side of the screen the strip stands at (automatic: left, or right when Stage
-Manager's own strip or a Dock that is always shown is on the left), whether the strip stays
-above windows (on by default), hiding in full screen and
-how long the pointer rests at the edge before a hidden strip comes out, ghost items, calls and
-status from other apps. They are stored in
+background, the edge of the screen the strip stands at (left, right, top, bottom, or
+automatic: the first free side of left, right and bottom, where Stage Manager's own strip and
+a Dock that is always shown take a side; at the top or bottom the strip is a row), whether
+the strip stays above windows (on by default), hiding in full screen and how long the pointer
+rests at the edge before a hidden strip comes out, ghost items, calls and status from other
+apps. They are stored in
 `~/Library/Application Support/Sidestage/settings.json`.
 
 ## Using Spaces

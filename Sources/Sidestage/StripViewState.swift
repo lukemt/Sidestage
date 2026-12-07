@@ -58,7 +58,19 @@ extension StripEdge {
     }
 }
 
+extension View {
+    /// A frame given along the strip and across it: height and width in a column (`vertical`),
+    /// width and height in a row.
+    func frame(along: CGFloat? = nil, across: CGFloat? = nil, vertical: Bool) -> some View {
+        frame(width: vertical ? across : along, height: vertical ? along : across)
+    }
+}
+
 /// Layout constants shared by the views and the panel controller.
+///
+/// The names speak of the column the strip is at the left or right edge: a "width" runs across
+/// the strip, a "height" along it. At the top or bottom edge the strip is a row and the two
+/// change places (`frame(along:across:vertical:)`).
 enum StripLayout {
     /// Name of the coordinate space attached to the outermost strip view. Its origin is the
     /// top-left of the hosting view (NSHostingView is flipped), so rects in it can be passed
@@ -209,7 +221,8 @@ final class StripViewState {
     var otherSpaceOpacity: Double = SidestageSettings.defaultOtherSpaceOpacity
     /// Draw the desktop-number badge on items from other Spaces.
     var showsSpaceNumbers: Bool = false
-    /// Loose window items, drawn above or below the strip without moving it.
+    /// Loose window items, drawn before or after the strip (above or below a column, left or
+    /// right of a row) without moving it.
     var loose: [LooseItemViewModel] = []
     var looseAtTop: Bool = true
     /// Show the small Accessibility warning item at the top of the strip.

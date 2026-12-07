@@ -43,8 +43,8 @@ struct SettingsView: View {
                 Toggle("Show desktop numbers", isOn: $store.settings.showSpaceNumbers)
                 Toggle("Show windows without a stage", isOn: $store.settings.showLooseWindows)
                 Picker("Their place", selection: $store.settings.looseWindowsPosition) {
-                    Text("Above the strip").tag(LooseWindowsPosition.top)
-                    Text("Below the strip").tag(LooseWindowsPosition.bottom)
+                    Text("Above or left of the strip").tag(LooseWindowsPosition.top)
+                    Text("Below or right of the strip").tag(LooseWindowsPosition.bottom)
                 }
                 .disabled(!store.settings.showLooseWindows)
                 Toggle("Show full-screen windows", isOn: $store.settings.showFullScreenWindows)
@@ -82,11 +82,11 @@ struct SettingsView: View {
                 }
                 Toggle("Line between sections", isOn: $store.settings.showSectionDivider)
                 Picker("Position", selection: $store.settings.stripPosition) {
-                    ForEach([StripPosition.automatic, .left, .right], id: \.self) { position in
+                    ForEach(StripPosition.allCases, id: \.self) { position in
                         Text(position.settingsLabel).tag(position)
                     }
                 }
-                Text("Automatic: the left edge, or the right one when Stage Manager's own strip or a Dock that is always shown is on the left.")
+                Text("Automatic: the first free side of left, right, bottom. A side is taken by Stage Manager's own strip and by a Dock that is always shown.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Toggle("Keep the strip above windows", isOn: $store.settings.stripAboveWindows)

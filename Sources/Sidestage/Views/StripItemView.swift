@@ -2,8 +2,9 @@ import AppKit
 import SidestageCore
 import SwiftUI
 
-/// One strip item: one or more app icons in a cell of width `StripLayout.panelWidth` and height
-/// `StripLayout.cellHeight`. Reports clicks and context-menu intents through the handler.
+/// One strip item: one or more app icons in a cell `StripLayout.panelWidth` across the strip
+/// and `StripLayout.cellHeight` along it. Reports clicks and context-menu intents through the
+/// handler.
 struct StripItemView: View {
     let model: StripItemViewModel
     let iconSize: Double
@@ -81,14 +82,12 @@ struct StripItemView: View {
                     .allowsHitTesting(false)
             }
         }
-        .frame(width: width, height: height)
+        .frame(along: height, across: width, vertical: edge.isVertical)
         .overlay(alignment: edge.alignment) {
             if model.isActive {
                 Capsule()
                     .fill(Color.accentColor)
-                    .frame(
-                        width: edge.isVertical ? 3 : iconSize * 0.45,
-                        height: edge.isVertical ? iconSize * 0.45 : 3)
+                    .frame(along: iconSize * 0.45, across: 3, vertical: edge.isVertical)
                     .padding(1)
                     .transition(.opacity)
             }

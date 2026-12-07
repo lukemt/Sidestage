@@ -512,11 +512,10 @@ final class StripModel: StripActionHandler {
 
     private func publish() {
         var changed = applyAppearance()
-        // Rule 13b. Until the strip can lie flat, a top or bottom place is the left one.
-        let placed = StripPlacement.edge(
+        // Rule 13b.
+        let edge = StripPlacement.edge(
             position: settings.settings.stripPosition, dock: snapshot?.dock ?? DockPlacement(),
             stageManager: snapshot?.stageManagerEnabled ?? false)
-        let edge = placed.isVertical ? placed : .left
         if state.edge != edge {
             state.edge = edge
             changed = true
@@ -920,8 +919,10 @@ final class StripModel: StripActionHandler {
         }
         guard let session = dragSession, session.itemID == itemID else { return }
         state.dragTranslation = CGSize(width: location.x - start.x, height: location.y - start.y)
+        // A row is a column turned by a quarter: its geometry is read with x and y exchanged.
+        let pointer = state.edge.isVertical ? location : CGPoint(x: location.y, y: location.x)
         guard let slots = dragSlots(for: session),
-              let move = DragTarget.move(pointer: location, dragged: session.key, slots: slots)
+              let move = DragTarget.move(pointer: pointer, dragged: session.key, slots: slots)
         else { return }
         let order = move.after
             ? ItemOrder.moving(session.key, after: move.anchor, in: session.order)
@@ -956,7 +957,9 @@ final class StripModel: StripActionHandler {
     private func dragSlots(for session: DragSession) -> [DragTarget.Slot]? {
         guard let index = strip.items.firstIndex(where: { $0.id == session.itemID }) else { return nil }
         let group = strip.items[strip.groupRange(containing: index)]
-        let frames = group.compactMap { state.itemFrames[$0.id] }
+        let frames = group.compactMap { state.itemFrames[$0.id] }.map {
+            state.edge.isVertical ? $0 : CGRect(x: $0.minY, y: $0.minX, width: $0.height, height: $0.width)
+        }
         guard frames.count == group.count, DragTarget.inReadingOrder(frames) else { return nil }
         var slots: [DragTarget.Slot] = []
         for (item, frame) in zip(group, frames) {

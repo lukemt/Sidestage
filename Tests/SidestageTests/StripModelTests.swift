@@ -565,10 +565,16 @@ struct StripModelTests {
         rig.model.refresh()
         #expect(rig.model.state.edge == .left)
 
+        // Both sides taken (Stage Manager's strip is right of a Dock on the left): the bottom.
+        rig.reader.isStageManagerEnabled = true
+        rig.dock.placement = DockPlacement(side: .left, autohides: false)
+        rig.model.refresh()
+        #expect(rig.model.state.edge == .bottom)
+
         // A set position is taken as it is.
-        rig.settings.settings.stripPosition = .right
+        rig.settings.settings.stripPosition = .top
         rig.model.refresh(force: true)
-        #expect(rig.model.state.edge == .right)
+        #expect(rig.model.state.edge == .top)
     }
 
     @Test func aShownSpaceIsNotArmed() {
@@ -812,6 +818,34 @@ struct StripModelTests {
         #expect(rig.settings.settings.order.map(\.rawValue) == ["B", "C", "A", "D"])
         #expect(settingsChanges == 0)
         #expect(ids(rig) == ["app:B@1", "app:C@1", "app:A@1", "app:D@2"])
+        rig.model.stop()
+    }
+
+    @Test func draggingInAHorizontalStripReorders() {
+        let rig = dragRig()
+        rig.settings.settings.stripPosition = .bottom
+        rig.model.refresh(force: true)
+        #expect(rig.model.state.edge == .bottom)
+        // One row of 50 pt cells, 64 high.
+        func layOutRow(_ ids: [String]) {
+            var frames: [String: CGRect] = [:]
+            for (index, id) in ids.enumerated() {
+                frames[id] = CGRect(x: CGFloat(index) * 50, y: 0, width: 50, height: 64)
+            }
+            rig.model.state.itemFrames = frames
+        }
+        layOutRow(ids(rig))
+        // Moving down changes nothing: the row runs left to right.
+        rig.model.drag(itemID: "app:A@1", from: CGPoint(x: 25, y: 30), to: CGPoint(x: 25, y: 60))
+        #expect(ids(rig) == ["app:A@1", "app:B@1", "app:C@1", "app:D@2"])
+        // Right of the centre of B: A goes after it.
+        rig.model.drag(itemID: "app:A@1", from: CGPoint(x: 25, y: 30), to: CGPoint(x: 80, y: 30))
+        #expect(ids(rig) == ["app:B@1", "app:A@1", "app:C@1", "app:D@2"])
+        layOutRow(ids(rig))
+        rig.model.drag(itemID: "app:A@1", from: CGPoint(x: 25, y: 30), to: CGPoint(x: 140, y: 30))
+        #expect(ids(rig) == ["app:B@1", "app:C@1", "app:A@1", "app:D@2"])
+        rig.model.endDrag()
+        #expect(rig.settings.settings.order.map(\.rawValue) == ["B", "C", "A", "D"])
         rig.model.stop()
     }
 

@@ -47,7 +47,7 @@ struct StripRootView: View {
         rows.map(\.id)
             + state.loose.map(\.id)
             + (state.showsPermissionWarning ? ["sidestage.warning"] : [])
-            + ["loose.top:\(state.looseAtTop)"]
+            + ["loose.top:\(state.looseAtTop)", "edge:\(state.edge.rawValue)"]
             + ["gap:\(state.sectionSpacing):\(state.showsSectionDivider):\(state.itemSpacing)"]
             // Rule 9a: an item turning small or back moves its neighbours.
             + state.items.filter(\.isSmall).map { "small:" + $0.id }
@@ -76,15 +76,16 @@ struct StripRootView: View {
             if showsLine {
                 Rectangle()
                     .fill(Color.primary.opacity(0.25))
-                    .frame(width: state.iconSize * 0.6, height: 1)
+                    .frame(along: 1, across: state.iconSize * 0.6, vertical: state.edge.isVertical)
             }
         }
         // The gap is extra distance on top of the normal item spacing. This view adds one more
-        // column spacing by being there, so its own height is the gap minus that.
+        // column spacing by being there, so its own extent is the gap minus that.
         .frame(
-            height: max(
+            along: max(
                 state.sectionSpacing - StripLayout.cellSpacing(iconGap: state.itemSpacing),
-                showsLine ? 1 : 0))
+                showsLine ? 1 : 0),
+            vertical: state.edge.isVertical)
         .accessibilityHidden(true)
     }
 
@@ -95,7 +96,10 @@ struct StripRootView: View {
 
     @ViewBuilder private var looseColumn: some View {
         if !state.loose.isEmpty {
-            VStack(spacing: max(CGFloat(state.itemSpacing), StripLayout.looseMinGap)) {
+            let spacing = max(CGFloat(state.itemSpacing), StripLayout.looseMinGap)
+            let stack = state.edge.isVertical
+                ? AnyLayout(VStackLayout(spacing: spacing)) : AnyLayout(HStackLayout(spacing: spacing))
+            stack {
                 ForEach(state.loose) { item in
                     LooseItemView(model: item, iconSize: state.iconSize, handler: state.handler)
                         .transition(itemTransition)
@@ -148,10 +152,15 @@ struct StripRootView: View {
 
     private var strip: some View {
         let iconSize = state.iconSize
-        // Like a VStack, but small items (rule 9a) share a line two at a time.
-        return StripColumnLayout(spacing: StripLayout.cellSpacing(iconGap: state.itemSpacing)) {
+        let vertical = state.edge.isVertical
+        let thickness = StripLayout.panelWidth(iconSize: iconSize)
+        // Like a VStack (an HStack at the top or bottom edge), but small items (rule 9a) share
+        // a line two at a time.
+        return StripColumnLayout(
+            spacing: StripLayout.cellSpacing(iconGap: state.itemSpacing), vertical: vertical
+        ) {
             if state.showsPermissionWarning {
-                PermissionWarningView(iconSize: iconSize, handler: state.handler)
+                PermissionWarningView(iconSize: iconSize, handler: state.handler, vertical: vertical)
                     .transition(itemTransition)
             }
             ForEach(rows) { row in
@@ -178,8 +187,8 @@ struct StripRootView: View {
                 state.handler?.toggleHidden()
             }
         }
-        .padding(.vertical, StripLayout.contentPadding)
-        .frame(width: StripLayout.panelWidth(iconSize: iconSize))
+        .padding(vertical ? .vertical : .horizontal, StripLayout.contentPadding)
+        .frame(across: thickness, vertical: vertical)
         .background(StripBackgroundView(style: state.background, shared: state.isScreenShared))
         // The glass is drawn on a clear colour, which takes no clicks: without a hit layer a
         // right click between the items fell through to the window behind. With no background
@@ -193,12 +202,17 @@ struct StripRootView: View {
         // Nothing to show (no window anywhere): no empty pill either.
         .opacity(state.stripIsEmpty ? 0 : 1)
         .contextMenu { stripMenu }
-        // The loose windows hang above or below the strip as an overlay, so the strip itself
-        // stays centred where it is.
-        .overlay(alignment: state.looseAtTop ? .top : .bottom) {
+        // The loose windows hang before or after the strip (above or below a column, left or
+        // right of a row) as an overlay, so the strip itself stays centred where it is.
+        .overlay(
+            alignment: vertical
+                ? (state.looseAtTop ? .top : .bottom) : (state.looseAtTop ? .leading : .trailing)
+        ) {
             looseColumn
                 .alignmentGuide(.top) { $0.height + looseDistance }
                 .alignmentGuide(.bottom) { _ in -looseDistance }
+                .alignmentGuide(.leading) { $0.width + looseDistance }
+                .alignmentGuide(.trailing) { _ in -looseDistance }
         }
     }
 }
@@ -211,10 +225,15 @@ struct DragOverlayView: View {
     var body: some View {
         if let id = state.draggedID, let item = state.items.first(where: { $0.id == id }) {
             let origin = state.dragOrigin
-            // Sideways it stays inside the strip, where the panel ends.
-            let x = min(
-                max(origin.minX + state.dragTranslation.width, 0),
-                max(StripLayout.panelWidth(iconSize: state.iconSize) - origin.width, 0))
+            let vertical = state.edge.isVertical
+            let thickness = StripLayout.panelWidth(iconSize: state.iconSize)
+            // Across the strip it stays inside it, where the panel ends.
+            let x = vertical
+                ? min(max(origin.minX + state.dragTranslation.width, 0), max(thickness - origin.width, 0))
+                : origin.minX + state.dragTranslation.width
+            let y = vertical
+                ? origin.minY + state.dragTranslation.height
+                : min(max(origin.minY + state.dragTranslation.height, 0), max(thickness - origin.height, 0))
             StripItemView(
                 model: item, iconSize: state.iconSize, handler: nil, iconGap: state.itemSpacing,
                 otherSpaceOpacity: state.otherSpaceOpacity, showsSpaceNumber: state.showsSpaceNumbers,
@@ -222,7 +241,7 @@ struct DragOverlayView: View {
                 .shadow(color: .black.opacity(0.35), radius: 5, y: 2)
                 .scaleEffect(1.06)
                 .frame(width: origin.width, height: origin.height)
-                .position(x: x + origin.width / 2, y: origin.midY + state.dragTranslation.height)
+                .position(x: x + origin.width / 2, y: y + origin.height / 2)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
                 // It follows the pointer exactly, also in the moment the items below reorder.
@@ -282,7 +301,7 @@ struct HideHandleView: View {
             .foregroundStyle(Color.primary.opacity(hovering ? 0.9 : 0.45))
             .offset(
                 x: hovering ? edge.outward.width * nudge : 0, y: hovering ? edge.outward.height * nudge : 0)
-            .frame(width: iconSize, height: max(26, iconSize * 0.56))
+            .frame(along: max(26, iconSize * 0.56), across: iconSize, vertical: edge.isVertical)
             .background(shape.fill(Color.primary.opacity(hovering ? 0.14 : 0)))
             .overlay(shape.strokeBorder(Color.primary.opacity(hovering ? 0.18 : 0), lineWidth: 0.5))
             .animation(.easeOut(duration: 0.15), value: hovering)
@@ -293,7 +312,7 @@ struct HideHandleView: View {
         return Image(systemName: edge.chevron(outward: false))
             .font(.system(size: max(10, iconSize * 0.22), weight: .bold))
             .foregroundStyle(Color.primary.opacity(hovering ? 0.9 : 0.6))
-            .frame(width: max(16, iconSize * 0.34), height: max(44, iconSize * 1.1))
+            .frame(along: max(44, iconSize * 1.1), across: max(16, iconSize * 0.34), vertical: edge.isVertical)
             .background(shape.fill(.regularMaterial))
             .overlay(shape.fill(StripBackgroundView.sharedColor.opacity(shared ? 0.45 : 0)))
             .overlay(shape.strokeBorder(Color.primary.opacity(0.18), lineWidth: 0.5))

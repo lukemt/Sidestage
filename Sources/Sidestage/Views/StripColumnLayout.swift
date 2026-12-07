@@ -14,8 +14,19 @@ struct SmallRunStart: LayoutValueKey {
 /// marked `SmallCell` are packed two per line, side by side around the centre (an odd last one
 /// takes the left place). Every child keeps its own identity, so an item that turns small or
 /// back slides to its new place instead of being replaced.
+///
+/// Not `vertical` (a strip at the top or bottom edge) it is the same turned by a quarter: a
+/// row, its lines side by side, the two of a pair one above the other (the first on top).
 struct StripColumnLayout: Layout {
     var spacing: CGFloat
+    var vertical = true
+
+    /// Extent of `size` along the strip, and across it.
+    private func along(_ size: CGSize) -> CGFloat { vertical ? size.height : size.width }
+    private func across(_ size: CGSize) -> CGFloat { vertical ? size.width : size.height }
+    private func point(along: CGFloat, across: CGFloat) -> CGPoint {
+        vertical ? CGPoint(x: across, y: along) : CGPoint(x: along, y: across)
+    }
 
     private enum Line {
         case single(Int)
@@ -43,47 +54,49 @@ struct StripColumnLayout: Layout {
         subview.sizeThatFits(.unspecified)
     }
 
-    private func height(of line: Line, _ subviews: Subviews) -> CGFloat {
+    /// Extent of a line along the strip.
+    private func length(of line: Line, _ subviews: Subviews) -> CGFloat {
         switch line {
         case .single(let i):
-            size(subviews[i]).height
+            along(size(subviews[i]))
         case .pair(let a, let b):
-            max(size(subviews[a]).height, b.map { size(subviews[$0]).height } ?? 0)
+            max(along(size(subviews[a])), b.map { along(size(subviews[$0])) } ?? 0)
         }
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let all = lines(subviews)
         guard !all.isEmpty else { return .zero }
-        let widths: [CGFloat] = subviews.map { size($0).width }
-        let width: CGFloat = proposal.width ?? widths.max() ?? 0
-        var height: CGFloat = spacing * CGFloat(all.count - 1)
-        for line in all { height += self.height(of: line, subviews) }
-        return CGSize(width: width, height: height)
+        let widest: CGFloat = subviews.map { across(size($0)) }.max() ?? 0
+        let thickness: CGFloat = (vertical ? proposal.width : proposal.height) ?? widest
+        var length: CGFloat = spacing * CGFloat(all.count - 1)
+        for line in all { length += self.length(of: line, subviews) }
+        return vertical ? CGSize(width: thickness, height: length) : CGSize(width: length, height: thickness)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var y = bounds.minY
+        var start = vertical ? bounds.minY : bounds.minX
+        let middle = vertical ? bounds.midX : bounds.midY
         for line in lines(subviews) {
-            let lineHeight = height(of: line, subviews)
-            let midY = y + lineHeight / 2
+            let lineLength = length(of: line, subviews)
+            let centre = start + lineLength / 2
             switch line {
             case .single(let i):
                 subviews[i].place(
-                    at: CGPoint(x: bounds.midX, y: midY), anchor: .center, proposal: .unspecified)
+                    at: point(along: centre, across: middle), anchor: .center, proposal: .unspecified)
             case .pair(let a, let b):
-                let left = size(subviews[a]).width
+                let first = across(size(subviews[a]))
                 subviews[a].place(
-                    at: CGPoint(x: bounds.midX - left / 2, y: midY), anchor: .center,
+                    at: point(along: centre, across: middle - first / 2), anchor: .center,
                     proposal: .unspecified)
                 if let b {
-                    let right = size(subviews[b]).width
+                    let second = across(size(subviews[b]))
                     subviews[b].place(
-                        at: CGPoint(x: bounds.midX + right / 2, y: midY), anchor: .center,
+                        at: point(along: centre, across: middle + second / 2), anchor: .center,
                         proposal: .unspecified)
                 }
             }
-            y += lineHeight + spacing
+            start += lineLength + spacing
         }
     }
 }

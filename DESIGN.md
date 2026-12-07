@@ -1,7 +1,7 @@
 # Sidestage — design
 
-A vertical strip on the left screen edge that shows the apps (with Stage Manager: the stages)
-as app-icon items. Every item has a fixed place, like in the Dock; what was used last decides
+A strip at a screen edge — a column on the left unless set or placed otherwise (rule 13b) —
+that shows the apps (with Stage Manager: the stages) as app-icon items. Every item has a fixed place, like in the Dock; what was used last decides
 only how large an item is drawn. Works without Stage Manager and without any Spaces setup;
 optionally one group per desktop.
 Personal tool for macOS 26+, Apple Silicon. Private APIs allowed; no sandbox.
@@ -20,6 +20,7 @@ Personal tool for macOS 26+, Apple Silicon. Private APIs allowed; no sandbox.
 | Loose windows | Accessory apps: the normal inventory filter. Floating panels: `parent == 0`, level 1–25 (above 19 regular apps only), attribute `0x2` set, at least 100×60 | Seen on 26.7.1: Telephone's call window level 3, tags 0x1004c2002, 300×145; Webex's ringing banner level 25, tags 0x2001004c2802, 332×152; Webex's call window level 8, tags 0x1804c2002, 260×298. Each is listed on one desktop only. Chrome's unused Picture in Picture panel has level 3 but attribute 0x2 clear. Webex's call window is at level 8 only while its desktop is shown; from another desktop it reads level 0 with the same tags, and App Exposé does not list it. So a level-0 window without tag bit 0x1 (every ordinary window seen has it) is a loose window too, not a stage window. `WIN` log lines record every such window. |
 | Pointer at the screen edge | A global `NSEvent` monitor for `.mouseMoved` and `.leftMouseDragged`, added only while the strip of the current Space is hidden; `NSEvent.mouseLocation` against the screen frame | Needs no permission and works on full-screen Spaces. Moves over Sidestage's own windows do not reach it, so the pointer is read again when a delay ends. A transparent sensor window gets no events, and one that takes them would swallow clicks at the edge of every app. |
 | Dock side and hiding | `orientation` (`left` / `bottom` / `right`) and `autohide` in `com.apple.dock`, read for every snapshot after `CFPreferencesAppSynchronize` | 26.7.3: `defaults read com.apple.dock` gives `orientation = left`, `autohide = 1`; a key the user never set is missing (bottom, not hiding). With a hidden Dock on the left `NSScreen.visibleFrame.minX` equals `frame.minX`, so the strip stays 4 pt from the edge. |
+| Menu bar height | `NSScreen.safeAreaInsets.top`, at least 24 | 26.7.3, display with camera housing: frame 1470×956, `visibleFrame` (0, 0, 1470, 923), safe area top 32; `NSStatusBar.system.thickness` says 22. On a full-screen Space `visibleFrame` read at launch was the same (log line `PANEL frame=`). |
 | Full-screen Spaces | `CGSCopyManagedDisplaySpaces` lists them as `type == 4` | Research probe; each also holds an untitled companion window to drop. |
 
 | Full-screen window id | The Space dictionary's `fs_wid` is the real window, `pid` its app | Spike S8: companion window has other tags; `fs_wid` matched the known window. |
@@ -181,19 +182,27 @@ windows never seen on the current Space (only if the cache proves too thin).
       shown on that Space.
     - A status or a call on a hidden Space shows when the strip comes out; an announcement
       (rule 24) appears and fades in place while the strip is not drawn.
-13b. **Position**: setting `stripPosition`, `automatic` (default), `left` or `right`: the screen
-    edge the strip stands at. Everything that has a side follows it: the place in the panel,
-    the way the strip slides out and back, the edge that brings a hidden strip out (rule
-    13a), the marker of the active item (on the side of the screen edge), the chevrons of the
-    handle and the tab, and the window list, which opens toward the middle of the screen.
+13b. **Position**: setting `stripPosition`, `automatic` (default), `left`, `right`, `top` or
+    `bottom`: the screen edge the strip stands at. Everything that has a side follows it: the
+    place in the panel, the way the strip slides out and back, the edge that brings a hidden
+    strip out (rule 13a), the marker of the active item (on the side of the screen edge), the
+    chevrons of the handle and the tab, and the window list, which opens toward the middle of
+    the screen.
+    - At the top or bottom edge the strip is the column turned by a quarter, a row. The rules
+      describe the column; for the row read left for above and right for below, and above
+      and below for the left and right of a line. So the order runs left to right with the
+      live section first, small items (rule 9a) pair one above the other (the first on top),
+      the loose items (rule 17) stand left or right of the strip, a drag (rule 11a) decides
+      left or right of an item's centre, and the handle is the last thing on the right.
     - `automatic` takes the first free side of left, right, bottom. A side is taken by Stage
       Manager's own strip whenever Stage Manager is on, also while that strip hides itself
       (the left side, or the right one when the Dock is on the left), and by a Dock that is
       always shown. A Dock that hides itself takes nothing. So: Dock at the bottom → left,
       with Stage Manager right; Dock hidden on the left → left; Dock shown on the left →
-      right, with Stage Manager bottom. Until the strip can lie flat, bottom means left.
+      right, with Stage Manager bottom. It never takes the top.
     - A set side is taken as it is. A Dock that is always shown there has the strip beside
-      it, not beneath it.
+      it, not beneath it. At the top the strip stands below the menu bar, also on a
+      full-screen Space, where the menu bar comes out with the strip.
     - The Dock and Stage Manager are read with every snapshot, so the strip moves within
       about a second of a change.
 

@@ -109,6 +109,36 @@ struct StripViewLayout {
         #expect(handle.width < shown.width / 2)
     }
 
+    @Test(arguments: [StripEdge.top, .bottom])
+    func aHorizontalStripIsTheColumnTurned(edge: StripEdge) {
+        func measured(_ items: [StripItemViewModel], edge: StripEdge, gap: Double = 24) -> NSSize {
+            let s = state(items: items)
+            s.edge = edge
+            s.sectionSpacing = gap
+            return measure(s)
+        }
+        var grouped = item("c")
+        grouped.startsGroup = true
+        var small1 = item("s1"), small2 = item("s2"), small3 = item("s3")
+        small1.isSmall = true
+        small2.isSmall = true
+        small3.isSmall = true
+        let sets: [[StripItemViewModel]] = [
+            [item("a")], [item("a"), item("b", active: true), grouped],
+            [item("a"), small1, small2, small3],
+        ]
+        for items in sets {
+            let column = measured(items, edge: .left)
+            let row = measured(items, edge: edge)
+            // As thick as the column is wide, as long as it is high.
+            #expect(row.height == column.width)
+            #expect(row.width == column.height)
+        }
+        // Two small items share a line also in a row: the second adds nothing to its length.
+        #expect(measured([item("a"), small1, small2], edge: edge).width
+            == measured([item("a"), small1], edge: edge).width)
+    }
+
     @Test func aHiddenStripWithoutTabDrawsNothing() {
         let hidden = state(items: [item("a"), item("b")])
         hidden.isCollapsed = true
