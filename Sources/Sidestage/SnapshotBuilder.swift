@@ -8,11 +8,16 @@ struct SnapshotBuilder {
     let inventory: WindowInventoryProvider
     let stageReader: StageReader
     let frontOrder: FrontOrderSource
+    let dock: DockPlacementSource?
 
-    init(inventory: WindowInventoryProvider, stageReader: StageReader, frontOrder: FrontOrderSource) {
+    init(
+        inventory: WindowInventoryProvider, stageReader: StageReader, frontOrder: FrontOrderSource,
+        dock: DockPlacementSource? = nil
+    ) {
         self.inventory = inventory
         self.stageReader = stageReader
         self.frontOrder = frontOrder
+        self.dock = dock
     }
 
     func build() -> SystemSnapshot {
@@ -22,16 +27,17 @@ struct SnapshotBuilder {
         let order = inventory.spaceOrder()
         // Rule 3a: without Stage Manager there are no stages to read.
         let stageManager = stageReader.isStageManagerEnabled ?? true
+        let dock = dock?.dockPlacement() ?? DockPlacement()
         guard let space else {
             return SystemSnapshot(
                 currentSpaceID: 0, windows: windows, appFrontOrder: front, spaceOrder: order,
-                stageManagerEnabled: stageManager)
+                stageManagerEnabled: stageManager, dock: dock)
         }
         if space.kind == .fullscreen {
             return SystemSnapshot(
                 currentSpaceID: space.id, currentSpaceIsFullScreen: true,
                 windows: windows, appFrontOrder: front, spaceOrder: order,
-                stageManagerEnabled: stageManager)
+                stageManagerEnabled: stageManager, dock: dock)
         }
         let current = windows.filter { $0.spaceID == space.id }
         let parked = stageManager ? stageReader.parkedStages() : []
@@ -44,7 +50,7 @@ struct SnapshotBuilder {
             currentSpaceID: space.id, currentSpaceIsFullScreen: false, windows: windows,
             axStages: stages, activeStage: active, appFrontOrder: front,
             spaceOrder: order, looseWindows: inventory.looseWindows(),
-            stageManagerEnabled: stageManager)
+            stageManagerEnabled: stageManager, dock: dock)
     }
 
     /// Stage Manager's "Show windows from an application: One at a Time"

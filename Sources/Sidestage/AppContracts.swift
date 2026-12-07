@@ -13,6 +13,8 @@ struct StripServices {
     var activator: WindowActivator
     var expose: ExposeTrigger
     var events: WorkspaceEventSource
+    /// Rule 13b; without one the Dock counts as at the bottom and always there.
+    var dock: DockPlacementSource? = nil
 }
 
 /// Source of app icons rasterised for the strip.

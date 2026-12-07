@@ -29,6 +29,11 @@ import Testing
     ) -> [WindowID] { active }
 }
 
+@MainActor private final class FakeDock: DockPlacementSource {
+    var placement = DockPlacement()
+    func dockPlacement() -> DockPlacement { placement }
+}
+
 @MainActor private final class FakeFront: FrontOrderSource {
     var order: [AppID] = []
     func frontToBackAppIDs() -> [AppID] { order }
@@ -68,6 +73,7 @@ import Testing
     let activator = FakeActivator()
     let expose = FakeExpose()
     let events = FakeEvents()
+    let dock = FakeDock()
     let settings: SettingsStore
     let model: StripModel
     let changes = Counter()
@@ -85,7 +91,7 @@ import Testing
         settings.settings.callsAtTop = true
         let services = StripServices(
             inventory: inventory, stageReader: reader, frontOrder: front,
-            activator: activator, expose: expose, events: events)
+            activator: activator, expose: expose, events: events, dock: dock)
         // Statuses never see the user's Looks folder.
         model = StripModel(
             services: services, settings: settings, icons: FakeIcons(),
@@ -537,6 +543,32 @@ struct StripModelTests {
         peek.pointerMoved()
         #expect(!rig.model.state.isCollapsed)
         #expect(!peek.isRevealed)
+    }
+
+    @Test func automaticPositionFollowsStageManagerAndTheDock() {
+        // Stage Manager on, the Dock at the bottom: Stage Manager's strip has the left side.
+        let rig = Rig()
+        rig.twoStages()
+        rig.model.refresh()
+        #expect(rig.model.state.edge == .right)
+
+        // Stage Manager off: the left side is free.
+        rig.reader.isStageManagerEnabled = false
+        rig.model.refresh()
+        #expect(rig.model.state.edge == .left)
+
+        // A Dock that is always there on the left takes it; one that hides does not.
+        rig.dock.placement = DockPlacement(side: .left, autohides: false)
+        rig.model.refresh()
+        #expect(rig.model.state.edge == .right)
+        rig.dock.placement = DockPlacement(side: .left, autohides: true)
+        rig.model.refresh()
+        #expect(rig.model.state.edge == .left)
+
+        // A set position is taken as it is.
+        rig.settings.settings.stripPosition = .right
+        rig.model.refresh(force: true)
+        #expect(rig.model.state.edge == .right)
     }
 
     @Test func aShownSpaceIsNotArmed() {

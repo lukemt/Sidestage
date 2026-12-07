@@ -37,6 +37,7 @@ import Testing
         #expect(s.order.isEmpty && s.pins.isEmpty)
         #expect(s.hideInFullScreen)
         #expect(s.revealDelay == 0)
+        #expect(s.stripPosition == .automatic)
     }
 
     @Test func peekSettingsRoundTripAndClamp() throws {
@@ -129,8 +130,11 @@ import Testing
     }
 
     @Test func unknownEnumFallsBackOnlyForThatField() throws {
-        let s = try decode(#"{"multiWindowClick":"nope","largeCount":9,"background":"plain"}"#)
+        let s = try decode(
+            #"{"multiWindowClick":"nope","largeCount":9,"background":"plain","stripPosition":"middle"}"#)
         #expect(s.multiWindowClick == .automatic)
+        #expect(s.stripPosition == .automatic)
+        #expect(try decode(#"{"stripPosition":"right"}"#).stripPosition == .right)
         #expect(s.largeCount == 9)
         #expect(s.background == .plain)
     }

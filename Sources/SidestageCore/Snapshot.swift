@@ -29,6 +29,8 @@ public struct SystemSnapshot: Sendable, Hashable, Codable {
     public var looseWindows: [WindowInfo]
     /// Rule 3a: whether Stage Manager is on. True when the system layer cannot tell.
     public var stageManagerEnabled: Bool
+    /// Rule 13b: where the Dock is. The system's defaults when the system layer cannot tell.
+    public var dock: DockPlacement
 
     public init(
         currentSpaceID: SpaceID,
@@ -39,9 +41,11 @@ public struct SystemSnapshot: Sendable, Hashable, Codable {
         appFrontOrder: [AppID] = [],
         spaceOrder: [SpaceID] = [],
         looseWindows: [WindowInfo] = [],
-        stageManagerEnabled: Bool = true
+        stageManagerEnabled: Bool = true,
+        dock: DockPlacement = DockPlacement()
     ) {
         self.stageManagerEnabled = stageManagerEnabled
+        self.dock = dock
         self.looseWindows = looseWindows
         self.spaceOrder = spaceOrder
         self.currentSpaceID = currentSpaceID

@@ -29,6 +29,12 @@ struct EdgePeekTrackerTests {
         try? await Task.sleep(for: .milliseconds(Int(seconds * 1000)))
     }
 
+    /// Waits until `condition` holds; the main actor is busy while the suites run together.
+    private func eventually(_ condition: () -> Bool) async -> Bool {
+        for _ in 0..<200 where !condition() { await pause(0.02) }
+        return condition()
+    }
+
     @Test func revealsAndHides() async {
         let (tracker, pointer, changes) = rig()
         tracker.setArmed(true)
@@ -46,8 +52,8 @@ struct EdgePeekTrackerTests {
         pointer.set(false, false)
         tracker.pointerMoved()
         #expect(tracker.isRevealed)
-        await pause()
-        #expect(!tracker.isRevealed && changes() == 2)
+        #expect(await eventually { !tracker.isRevealed })
+        #expect(changes() == 2)
     }
 
     @Test func comingBackOverTheStripKeepsIt() async {
@@ -69,8 +75,7 @@ struct EdgePeekTrackerTests {
         pointer.set(true, true)
         tracker.pointerMoved()
         #expect(!tracker.isRevealed)
-        await pause()
-        #expect(tracker.isRevealed)
+        #expect(await eventually { tracker.isRevealed })
 
         // Only brushing the edge: nothing.
         let (brushed, other, changes) = rig(revealDelay: 0.05)
@@ -95,8 +100,7 @@ struct EdgePeekTrackerTests {
         await pause()
         #expect(tracker.isRevealed)
         held = false
-        await pause()
-        #expect(!tracker.isRevealed)
+        #expect(await eventually { !tracker.isRevealed })
     }
 
     @Test func disarmingIsSilent() {

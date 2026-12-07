@@ -60,9 +60,9 @@ final class StripPanelController {
             forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.ensureOnScreen(reason: "space")
+                self?.relayout(reason: "space")
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-                    MainActor.assumeIsolated { self?.ensureOnScreen(reason: "space+0.8") }
+                    MainActor.assumeIsolated { self?.relayout(reason: "space+0.8") }
                 }
             }
         }
@@ -92,8 +92,8 @@ final class StripPanelController {
         }
     }
 
-    /// The panel always spans the full usable height and never resizes with its content: the
-    /// strip is centred inside it and SwiftUI animates every change. Resizing the window per
+    /// The panel always spans the full usable length of its screen edge and never resizes
+    /// with its content: the strip is centred inside it and SwiftUI animates every change. Resizing the window per
     /// change made the icons jump, because the window moved at once while the content animated.
     /// The empty parts are fully transparent, so clicks there fall through to the desktop.
     ///
@@ -101,10 +101,25 @@ final class StripPanelController {
     /// full-screen Space) and ordering it back in during the next Space transition could leave
     /// it missing on the Space arrived on. An empty strip draws nothing, so staying ordered in
     /// costs nothing.
-    func relayout() {
-        guard let target = targetFrame() else { return }
-        if panel.frame != target { panel.setFrame(target, display: true) }
-        ensureOnScreen(reason: "layout")
+    ///
+    /// Also after a Space switch: the usable frame of a full-screen Space can differ.
+    func relayout(reason: String = "layout") {
+        guard let screen = NSScreen.screens.first ?? NSScreen.main else { return }
+        let target = Self.panelFrame(
+            edge: state.edge, iconSize: state.iconSize,
+            screenFrame: screen.frame, visibleFrame: screen.visibleFrame,
+            menuBarHeight: max(screen.safeAreaInsets.top, Self.menuBarHeight))
+        if panel.frame != target {
+            Log.shared.write(
+                "PANEL frame=\(Self.describe(target)) edge=\(state.edge.rawValue) "
+                    + "visible=\(Self.describe(screen.visibleFrame)) reason=\(reason)")
+            panel.setFrame(target, display: true)
+        }
+        ensureOnScreen(reason: reason)
+    }
+
+    private static func describe(_ r: CGRect) -> String {
+        "(\(Int(r.minX)),\(Int(r.minY)),\(Int(r.width)),\(Int(r.height)))"
     }
 
     /// Orders the panel in when it is not visible or not on the active Space, and logs that it
@@ -143,18 +158,34 @@ final class StripPanelController {
         return (position.onEdge && NSEvent.pressedMouseButtons == 0, position.inBand)
     }
 
-    private func targetFrame() -> CGRect? {
-        guard let screen = NSScreen.screens.first ?? NSScreen.main else { return nil }
-        return Self.panelFrame(
-            contentHeight: .greatestFiniteMagnitude, iconSize: state.iconSize,
-            screenFrame: screen.frame, visibleFrame: screen.visibleFrame)
-    }
+    /// Height of the menu bar of a display without a camera housing (there the safe area
+    /// says it).
+    static let menuBarHeight: CGFloat = 24
+    /// Room the panel leaves free at both ends of its edge.
+    static let endMargin: CGFloat = 8
 
-    static func panelFrame(contentHeight: CGFloat, iconSize: Double, screenFrame: CGRect, visibleFrame: CGRect) -> CGRect {
-        let width = StripLayout.panelWidth(iconSize: iconSize)
-        let height = max(1, min(contentHeight, visibleFrame.height - 16)).rounded()
-        let x = (screenFrame.minX + StripLayout.screenEdgeInset).rounded()
-        let y = (visibleFrame.midY - height / 2).rounded()
-        return CGRect(x: x, y: y, width: width.rounded(), height: height)
+    /// The panel's frame on `edge`: the strip's thickness deep, at the edge inset from the
+    /// usable frame (so beside a Dock that is always there and below the menu bar), and as
+    /// long as that frame less the end margins.
+    ///
+    /// At the top the menu bar's room stays free also where the usable frame does not leave
+    /// it (a full-screen Space): the menu bar comes out there and would cover the strip.
+    static func panelFrame(
+        edge: StripEdge, iconSize: Double, screenFrame: CGRect, visibleFrame: CGRect,
+        menuBarHeight: CGFloat = 0
+    ) -> CGRect {
+        let thickness = StripLayout.panelWidth(iconSize: iconSize).rounded()
+        let inset = StripLayout.screenEdgeInset
+        if edge.isVertical {
+            let height = max(1, visibleFrame.height - 2 * endMargin).rounded()
+            let x = edge == .left ? visibleFrame.minX + inset : visibleFrame.maxX - inset - thickness
+            return CGRect(
+                x: x.rounded(), y: (visibleFrame.midY - height / 2).rounded(), width: thickness, height: height)
+        }
+        let width = max(1, visibleFrame.width - 2 * endMargin).rounded()
+        let top = min(visibleFrame.maxY, screenFrame.maxY - menuBarHeight)
+        let y = edge == .bottom ? visibleFrame.minY + inset : top - inset - thickness
+        return CGRect(
+            x: (visibleFrame.midX - width / 2).rounded(), y: y.rounded(), width: width, height: thickness)
     }
 }

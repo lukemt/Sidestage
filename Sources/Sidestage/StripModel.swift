@@ -100,7 +100,7 @@ final class StripModel: StripActionHandler {
         self.looks = looks ?? StatusLookResolver(cache: StatusImageCache(log: log))
         self.builder = SnapshotBuilder(
             inventory: services.inventory, stageReader: services.stageReader,
-            frontOrder: services.frontOrder)
+            frontOrder: services.frontOrder, dock: services.dock)
         self.state = StripViewState()
         self.strip = .empty
         state.handler = self
@@ -350,6 +350,9 @@ final class StripModel: StripActionHandler {
         if let previous = snapshot, previous.stageManagerEnabled != snap.stageManagerEnabled {
             log.write("STAGEMANAGER enabled=\(snap.stageManagerEnabled)")
         }
+        if let previous = snapshot, previous.dock != snap.dock {
+            log.write("DOCK side=\(snap.dock.side.rawValue) autohides=\(snap.dock.autohides)")
+        }
         snapshot = snap
         var output = engine.update(
             snapshot: snap, settings: settings.settings, statuses: statusCenter.resolved,
@@ -509,6 +512,16 @@ final class StripModel: StripActionHandler {
 
     private func publish() {
         var changed = applyAppearance()
+        // Rule 13b. Until the strip can lie flat, a top or bottom place is the left one.
+        let placed = StripPlacement.edge(
+            position: settings.settings.stripPosition, dock: snapshot?.dock ?? DockPlacement(),
+            stageManager: snapshot?.stageManagerEnabled ?? false)
+        let edge = placed.isVertical ? placed : .left
+        if state.edge != edge {
+            state.edge = edge
+            changed = true
+            log.write("EDGE \(edge.rawValue) position=\(settings.settings.stripPosition.rawValue)")
+        }
         let size = CGFloat(clampedIconSize)
         let names = Dictionary(
             snapshot?.windows.map { ($0.appID, $0.appName) } ?? [], uniquingKeysWith: { first, _ in first })
@@ -604,7 +617,11 @@ final class StripModel: StripActionHandler {
     private func publishVisibility() -> Bool {
         let hidden = isHidden
         peek?.revealDelay = settings.settings.effectiveRevealDelay
-        peek?.setArmed(hidden && !state.isEmpty)
+        let watching = hidden && !state.isEmpty
+        if let peek, peek.isArmed != watching {
+            log.write("PEEK watching=\(watching) space=\(snapshot?.currentSpaceID ?? 0)")
+            peek.setArmed(watching)
+        }
         let out = hidden && peek?.isRevealed == true
         let tab = !(snapshot?.currentSpaceIsFullScreen ?? false)
         var changed = false
@@ -867,7 +884,7 @@ final class StripModel: StripActionHandler {
                 self.runActivation(windowID: window.id, appID: window.appID)
             }
             activeMenu = menu
-            menu.popUp(at: NSPoint(x: anchor.maxX + 4, y: anchor.minY), in: view)
+            menu.popUp(beside: anchor, edge: state.edge, in: view)
         } else {
             log.write("CHOOSER no anchor")
         }

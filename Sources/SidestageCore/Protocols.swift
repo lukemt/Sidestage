@@ -62,6 +62,13 @@ public protocol DockAppsSource: AnyObject {
     func persistentAppIDs() -> [AppID]
 }
 
+/// Where the Dock is, for the strip's automatic position (rule 13b).
+@MainActor
+public protocol DockPlacementSource: AnyObject {
+    /// The Dock's side and whether it hides itself, as set right now.
+    func dockPlacement() -> DockPlacement
+}
+
 /// Brings a window and its stage to the front (DESIGN.md "Activation").
 @MainActor
 public protocol WindowActivator: AnyObject {

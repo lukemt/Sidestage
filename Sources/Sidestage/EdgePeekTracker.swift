@@ -56,7 +56,7 @@ final class EdgePeekTracker {
     var onChange: (() -> Void)?
 
     private(set) var phase = EdgePeek.hidden
-    private var isArmed = false
+    private(set) var isArmed = false
     private var monitor: Any?
     private var timer: Task<Void, Never>?
 

@@ -14,7 +14,19 @@ final class WindowListMenu: NSObject {
         self.onChoose = onChoose
     }
 
-    func popUp(at point: NSPoint, in view: NSView) {
+    /// Where the menu's top-left corner goes so that it opens beside the item at `anchor`,
+    /// toward the screen's interior. Coordinates of the flipped hosting view.
+    static func origin(anchor: CGRect, menuSize: CGSize, edge: StripEdge) -> CGPoint {
+        let gap: CGFloat = 4
+        switch edge {
+        case .left: return CGPoint(x: anchor.maxX + gap, y: anchor.minY)
+        case .right: return CGPoint(x: anchor.minX - gap - menuSize.width, y: anchor.minY)
+        case .top: return CGPoint(x: anchor.minX, y: anchor.maxY + gap)
+        case .bottom: return CGPoint(x: anchor.minX, y: anchor.minY - gap - menuSize.height)
+        }
+    }
+
+    func popUp(beside anchor: CGRect, edge: StripEdge, in view: NSView) {
         let menu = NSMenu()
         menu.autoenablesItems = false
         let active = Set(snapshot.activeStage)
@@ -33,6 +45,7 @@ final class WindowListMenu: NSObject {
             item.state = active.contains(window.id) ? .on : .off
             menu.addItem(item)
         }
+        let point = Self.origin(anchor: anchor, menuSize: menu.size, edge: edge)
         menu.popUp(positioning: nil, at: point, in: view)
     }
 

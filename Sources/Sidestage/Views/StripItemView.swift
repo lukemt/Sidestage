@@ -8,6 +8,8 @@ struct StripItemView: View {
     let model: StripItemViewModel
     let iconSize: Double
     let handler: StripActionHandler?
+    /// The strip's screen edge: the active marker is on that side.
+    var edge: StripEdge = .left
     /// Distance between the icon squares of neighbouring items.
     var iconGap: Double = SidestageSettings.defaultItemSpacing
     /// Opacity of an item whose windows are all on other Spaces.
@@ -80,12 +82,14 @@ struct StripItemView: View {
             }
         }
         .frame(width: width, height: height)
-        .overlay(alignment: .leading) {
+        .overlay(alignment: edge.alignment) {
             if model.isActive {
                 Capsule()
                     .fill(Color.accentColor)
-                    .frame(width: 3, height: iconSize * 0.45)
-                    .padding(.leading, 1)
+                    .frame(
+                        width: edge.isVertical ? 3 : iconSize * 0.45,
+                        height: edge.isVertical ? iconSize * 0.45 : 3)
+                    .padding(1)
                     .transition(.opacity)
             }
         }

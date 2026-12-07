@@ -4,6 +4,59 @@
 import AppKit
 import Observation
 import SidestageCore
+import SwiftUI
+
+/// How the views read the strip's screen edge.
+extension StripEdge {
+    /// Where the strip lies in its panel: against the screen edge.
+    var alignment: Alignment {
+        switch self {
+        case .left: .leading
+        case .right: .trailing
+        case .top: .top
+        case .bottom: .bottom
+        }
+    }
+
+    /// The edge the strip slides out of and back into.
+    var moveEdge: Edge {
+        switch self {
+        case .left: .leading
+        case .right: .trailing
+        case .top: .top
+        case .bottom: .bottom
+        }
+    }
+
+    var unitPoint: UnitPoint {
+        switch self {
+        case .left: .leading
+        case .right: .trailing
+        case .top: .top
+        case .bottom: .bottom
+        }
+    }
+
+    /// One point toward the screen edge, in view coordinates (y grows downward).
+    var outward: CGSize {
+        switch self {
+        case .left: CGSize(width: -1, height: 0)
+        case .right: CGSize(width: 1, height: 0)
+        case .top: CGSize(width: 0, height: -1)
+        case .bottom: CGSize(width: 0, height: 1)
+        }
+    }
+
+    /// The chevron pointing at the screen edge, or away from it.
+    func chevron(outward: Bool) -> String {
+        switch self {
+        case .left: outward ? "chevron.left" : "chevron.right"
+        case .right: outward ? "chevron.right" : "chevron.left"
+        case .top: outward ? "chevron.up" : "chevron.down"
+        case .bottom: outward ? "chevron.down" : "chevron.up"
+        }
+    }
+}
 
 /// Layout constants shared by the views and the panel controller.
 enum StripLayout {
@@ -11,7 +64,7 @@ enum StripLayout {
     /// top-left of the hosting view (NSHostingView is flipped), so rects in it can be passed
     /// straight to `NSMenu.popUp(positioning:at:in:)` with the hosting view.
     static let coordinateSpaceName = "sidestage.strip"
-    /// Distance of the panel from the left screen edge, in points.
+    /// Distance of the panel from its screen edge, in points.
     static let screenEdgeInset: CGFloat = 4
     /// Horizontal space around the icon column; the panel width is `iconSize + horizontalChrome`.
     static let horizontalChrome: CGFloat = 16

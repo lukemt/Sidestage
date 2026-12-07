@@ -38,7 +38,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         log.write("STAGEMANAGER enabled=\(stageEnabled)")
         log.write("PERMISSION accessibility=\(trusted)")
 
-        let settings = SettingsStore(dock: SystemDockAppsSource())
+        let dock = SystemDockAppsSource()
+        let settings = SettingsStore(dock: dock)
         let icons = IconCache()
         self.settings = settings
         self.icons = icons
@@ -49,7 +50,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             frontOrder: SystemFrontOrderSource(),
             activator: SystemWindowActivator(snapshotProvider: { [weak self] in self?.model?.snapshot }),
             expose: SystemExposeTrigger(),
-            events: SystemWorkspaceEventSource())
+            events: SystemWorkspaceEventSource(),
+            dock: dock)
         self.services = services
         let statusCenter = StatusCenter(log: log)
         self.statusCenter = statusCenter

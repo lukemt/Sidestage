@@ -52,6 +52,8 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
     /// The strip floats above app windows (on) or sits just above the desktop, beneath every
     /// window (off). Without Stage Manager windows would cover it otherwise.
     public var stripAboveWindows: Bool
+    /// Rule 13b: the screen edge the strip sits on.
+    public var stripPosition: StripPosition
     /// Rule 13a: the strip starts hidden on a full-screen Space.
     public var hideInFullScreen: Bool
     /// Rule 13a: seconds the pointer rests at the screen edge before a hidden strip comes out;
@@ -115,6 +117,7 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         looseWindowsPosition: LooseWindowsPosition = .top,
         showFullScreenWindows: Bool = true,
         stripAboveWindows: Bool = true,
+        stripPosition: StripPosition = .automatic,
         hideInFullScreen: Bool = true,
         revealDelay: Double = 0,
         detectCalls: Bool = true,
@@ -150,6 +153,7 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         self.looseWindowsPosition = looseWindowsPosition
         self.showFullScreenWindows = showFullScreenWindows
         self.stripAboveWindows = stripAboveWindows
+        self.stripPosition = stripPosition
         self.hideInFullScreen = hideInFullScreen
         self.revealDelay = revealDelay
         self.detectCalls = detectCalls
@@ -211,7 +215,7 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         case multiWindowClick, iconSize, background,
             itemSpacing, sectionSpacing, showSectionDivider, otherSpaceOpacity, showSpaceNumbers,
             showLooseWindows, looseWindowsPosition, showFullScreenWindows, stripAboveWindows,
-            hideInFullScreen, revealDelay,
+            stripPosition, hideInFullScreen, revealDelay,
             detectCalls, detectSound, callsAtTop, detectScreenSharing, micIgnoredApps, apiEnabled, apiPort, apiAllowedOrigins,
             groupByDesktop, largeCount, smallCount, order, orderSeeded, pins
     }
@@ -264,6 +268,8 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
             ?? d.showFullScreenWindows
         stripAboveWindows =
             (try? c.decodeIfPresent(Bool.self, forKey: .stripAboveWindows)) ?? d.stripAboveWindows
+        stripPosition =
+            (try? c.decodeIfPresent(StripPosition.self, forKey: .stripPosition)) ?? d.stripPosition
         hideInFullScreen =
             (try? c.decodeIfPresent(Bool.self, forKey: .hideInFullScreen)) ?? d.hideInFullScreen
         revealDelay = (try? c.decodeIfPresent(Double.self, forKey: .revealDelay)) ?? d.revealDelay
@@ -321,6 +327,7 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         try c.encode(looseWindowsPosition, forKey: .looseWindowsPosition)
         try c.encode(showFullScreenWindows, forKey: .showFullScreenWindows)
         try c.encode(stripAboveWindows, forKey: .stripAboveWindows)
+        try c.encode(stripPosition, forKey: .stripPosition)
         try c.encode(hideInFullScreen, forKey: .hideInFullScreen)
         try c.encode(revealDelay, forKey: .revealDelay)
         try c.encode(detectCalls, forKey: .detectCalls)

@@ -81,6 +81,14 @@ struct SettingsView: View {
                     .frame(width: 200)
                 }
                 Toggle("Line between sections", isOn: $store.settings.showSectionDivider)
+                Picker("Position", selection: $store.settings.stripPosition) {
+                    ForEach([StripPosition.automatic, .left, .right], id: \.self) { position in
+                        Text(position.settingsLabel).tag(position)
+                    }
+                }
+                Text("Automatic: the left edge, or the right one when Stage Manager's own strip or a Dock that is always shown is on the left.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 Toggle("Keep the strip above windows", isOn: $store.settings.stripAboveWindows)
                 Toggle("Hide the strip in full screen", isOn: $store.settings.hideInFullScreen)
                 LabeledContent(
@@ -315,6 +323,18 @@ private struct AppDisplay {
             return AppDisplay(name: name, icon: NSWorkspace.shared.icon(forFile: url.path))
         }
         return AppDisplay(name: appID, icon: generic)
+    }
+}
+
+private extension StripPosition {
+    var settingsLabel: String {
+        switch self {
+        case .automatic: "Automatic"
+        case .left: "Left"
+        case .right: "Right"
+        case .top: "Top"
+        case .bottom: "Bottom"
+        }
     }
 }
 

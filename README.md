@@ -85,7 +85,9 @@ desktop. It slides back when the pointer leaves it.
   screen edge. To keep it, click the arrow again, or the small tab left at the edge.
 
 Settings cover the number of large and small items, grouping by desktop, icon size, gaps,
-background, whether the strip stays above windows (on by default), hiding in full screen and
+background, the side of the screen the strip stands at (automatic: left, or right when Stage
+Manager's own strip or a Dock that is always shown is on the left), whether the strip stays
+above windows (on by default), hiding in full screen and
 how long the pointer rests at the edge before a hidden strip comes out, ghost items, calls and
 status from other apps. They are stored in
 `~/Library/Application Support/Sidestage/settings.json`.

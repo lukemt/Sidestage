@@ -47,7 +47,8 @@ enum DumpCommand {
         let inventory = SystemWindowInventory()
         let reader = SystemStageReader()
         let builder = SnapshotBuilder(
-            inventory: inventory, stageReader: reader, frontOrder: SystemFrontOrderSource())
+            inventory: inventory, stageReader: reader, frontOrder: SystemFrontOrderSource(),
+            dock: SystemDockAppsSource())
         let snapshot = builder.build()
         let settings = SettingsStore(readOnly: true).settings
         let statuses = runningStatuses(settings: settings)

@@ -1,4 +1,5 @@
 import AppKit
+import SidestageCore
 import Testing
 @testable import Sidestage
 
@@ -29,27 +30,55 @@ struct PanelControllerTests {
         #expect(controller.panel.level == desktop)
     }
 
-    @Test func panelFrameMath() {
-        let screen = CGRect(x: 0, y: 0, width: 1000, height: 800)
-        let visible = CGRect(x: 0, y: 0, width: 1000, height: 770)
-        let frame = StripPanelController.panelFrame(
-            contentHeight: 200, iconSize: 48, screenFrame: screen, visibleFrame: visible)
-        #expect(frame.minX == 4)
-        #expect(frame.width == 64)
-        #expect(frame.height == 200)
-        #expect(frame.midY == 385)
+    private let screen = CGRect(x: 0, y: 0, width: 1000, height: 800)
+    /// Below a menu bar of 30.
+    private let visible = CGRect(x: 0, y: 0, width: 1000, height: 770)
+
+    private func frame(_ edge: StripEdge, iconSize: Double = 48, visible: CGRect? = nil, menuBar: CGFloat = 0) -> CGRect {
+        StripPanelController.panelFrame(
+            edge: edge, iconSize: iconSize, screenFrame: screen, visibleFrame: visible ?? self.visible,
+            menuBarHeight: menuBar)
     }
 
-    @Test func panelFrameClampsHeight() {
-        let screen = CGRect(x: 0, y: 0, width: 1000, height: 800)
-        let visible = CGRect(x: 0, y: 0, width: 1000, height: 770)
-        let tall = StripPanelController.panelFrame(
-            contentHeight: 5000, iconSize: 32, screenFrame: screen, visibleFrame: visible)
-        #expect(tall.height == 754)
-        #expect(tall.width == 48)
-        let tiny = StripPanelController.panelFrame(
-            contentHeight: 0, iconSize: 32, screenFrame: screen, visibleFrame: visible)
-        #expect(tiny.height == 1)
+    @Test func panelFrameOnTheLeftEdge() {
+        // The whole usable height less the end margins, the strip's width, 4 from the edge.
+        #expect(frame(.left) == CGRect(x: 4, y: 8, width: 64, height: 754))
+        #expect(frame(.left, iconSize: 32).width == 48)
+    }
+
+    @Test func panelFrameOnTheRightEdge() {
+        #expect(frame(.right) == CGRect(x: 932, y: 8, width: 64, height: 754))
+    }
+
+    @Test func panelFrameBesideAVisibleDock() {
+        // A Dock of 70 on the left, one on the right: the strip stands beside it.
+        let dockLeft = CGRect(x: 70, y: 0, width: 930, height: 770)
+        #expect(frame(.left, visible: dockLeft).minX == 74)
+        let dockRight = CGRect(x: 0, y: 0, width: 930, height: 770)
+        #expect(frame(.right, visible: dockRight).maxX == 926)
+    }
+
+    @Test func panelFrameOnTheBottomEdge() {
+        #expect(frame(.bottom) == CGRect(x: 8, y: 4, width: 984, height: 64))
+        // Above a Dock of 70 at the bottom.
+        let dock = CGRect(x: 0, y: 70, width: 1000, height: 700)
+        #expect(frame(.bottom, visible: dock).minY == 74)
+    }
+
+    @Test func panelFrameOnTheTopEdgeLeavesTheMenuBar() {
+        #expect(frame(.top, menuBar: 30) == CGRect(x: 8, y: 702, width: 984, height: 64))
+        // A full-screen Space has no menu bar in its usable frame; its room stays free.
+        #expect(frame(.top, visible: screen, menuBar: 30).maxY == 766)
+    }
+
+    @Test func menuOpensTowardTheScreenInterior() {
+        // The flipped hosting view: y grows downward, the point is the menu's top-left corner.
+        let anchor = CGRect(x: 0, y: 100, width: 64, height: 50)
+        let menu = CGSize(width: 200, height: 120)
+        #expect(WindowListMenu.origin(anchor: anchor, menuSize: menu, edge: .left) == CGPoint(x: 68, y: 100))
+        #expect(WindowListMenu.origin(anchor: anchor, menuSize: menu, edge: .right) == CGPoint(x: -204, y: 100))
+        #expect(WindowListMenu.origin(anchor: anchor, menuSize: menu, edge: .top) == CGPoint(x: 0, y: 154))
+        #expect(WindowListMenu.origin(anchor: anchor, menuSize: menu, edge: .bottom) == CGPoint(x: 0, y: -24))
     }
 
     @Test func pointerDepthFromEveryEdge() {

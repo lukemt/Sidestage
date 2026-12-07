@@ -1,3 +1,4 @@
+import SidestageCore
 import SwiftUI
 
 /// One row of the strip column: an item or a section gap.
@@ -113,12 +114,14 @@ struct StripRootView: View {
     }
 
     var body: some View {
-        ZStack(alignment: .leading) {
+        ZStack(alignment: state.edge.alignment) {
             if state.isCollapsed {
                 // Hidden: only the tab stays, at the screen edge, to bring the strip back. On
                 // a full-screen Space not even that (rule 13a).
                 if state.showsEdgeTab {
-                    HideHandleView(mode: .tab, iconSize: state.iconSize, shared: state.isScreenShared) {
+                    HideHandleView(
+                        mode: .tab, edge: state.edge, iconSize: state.iconSize, shared: state.isScreenShared
+                    ) {
                         state.handler?.toggleHidden()
                     }
                     .opacity(state.isEmpty ? 0 : 1)
@@ -127,12 +130,12 @@ struct StripRootView: View {
                 }
             } else {
                 strip
-                    .transition(.move(edge: .leading).combined(with: .opacity))
+                    .transition(.move(edge: state.edge.moveEdge).combined(with: .opacity))
             }
         }
         // The outermost flexible frame makes the named space coincide with the hosting view
         // bounds, even when the panel is temporarily taller than the content.
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: state.edge.alignment)
         .coordinateSpace(.named(StripLayout.coordinateSpaceName))
         // Rule 11a: the copy of a dragged item, in the same coordinates as the item frames.
         .overlay(alignment: .topLeading) { DragOverlayView(state: state) }
@@ -158,7 +161,7 @@ struct StripRootView: View {
                 case .item(let item):
                     StripItemView(
                         model: item, iconSize: iconSize, handler: state.handler,
-                        iconGap: state.itemSpacing,
+                        edge: state.edge, iconGap: state.itemSpacing,
                         otherSpaceOpacity: state.otherSpaceOpacity,
                         showsSpaceNumber: state.showsSpaceNumbers,
                         onFrameChange: { [state] id, frame in state.itemFrames[id] = frame },
@@ -171,7 +174,7 @@ struct StripRootView: View {
             }
             // The last row: a small handle that hides the strip, or keeps one that is only
             // out at the edge.
-            HideHandleView(mode: state.isPeeking ? .keep : .hide, iconSize: iconSize) {
+            HideHandleView(mode: state.isPeeking ? .keep : .hide, edge: state.edge, iconSize: iconSize) {
                 state.handler?.toggleHidden()
             }
         }
@@ -239,6 +242,8 @@ struct HideHandleView: View {
     }
 
     let mode: Mode
+    /// The strip's screen edge: where the chevron points.
+    var edge: StripEdge = .left
     let iconSize: Double
     /// Rule 28: tints the collapsed tab while the screen is shared.
     var shared = false
@@ -271,11 +276,12 @@ struct HideHandleView: View {
     /// toward the edge to hide, inward to keep.
     private var chevron: some View {
         let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
-        let keeps = mode == .keep
-        return Image(systemName: keeps ? "chevron.right" : "chevron.left")
+        let nudge: CGFloat = mode == .keep ? -3 : 3
+        return Image(systemName: edge.chevron(outward: mode == .hide))
             .font(.system(size: max(12, iconSize * 0.28), weight: .bold))
             .foregroundStyle(Color.primary.opacity(hovering ? 0.9 : 0.45))
-            .offset(x: hovering ? (keeps ? 3 : -3) : 0)
+            .offset(
+                x: hovering ? edge.outward.width * nudge : 0, y: hovering ? edge.outward.height * nudge : 0)
             .frame(width: iconSize, height: max(26, iconSize * 0.56))
             .background(shape.fill(Color.primary.opacity(hovering ? 0.14 : 0)))
             .overlay(shape.strokeBorder(Color.primary.opacity(hovering ? 0.18 : 0), lineWidth: 0.5))
@@ -284,7 +290,7 @@ struct HideHandleView: View {
 
     private var tab: some View {
         let shape = Capsule(style: .continuous)
-        return Image(systemName: "chevron.right")
+        return Image(systemName: edge.chevron(outward: false))
             .font(.system(size: max(10, iconSize * 0.22), weight: .bold))
             .foregroundStyle(Color.primary.opacity(hovering ? 0.9 : 0.6))
             .frame(width: max(16, iconSize * 0.34), height: max(44, iconSize * 1.1))
@@ -292,7 +298,7 @@ struct HideHandleView: View {
             .overlay(shape.fill(StripBackgroundView.sharedColor.opacity(shared ? 0.45 : 0)))
             .overlay(shape.strokeBorder(Color.primary.opacity(0.18), lineWidth: 0.5))
             .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
-            .scaleEffect(hovering ? 1.08 : 1, anchor: .leading)
+            .scaleEffect(hovering ? 1.08 : 1, anchor: edge.unitPoint)
             .animation(.easeOut(duration: 0.15), value: hovering)
     }
 }

@@ -19,6 +19,7 @@ Personal tool for macOS 26+, Apple Silicon. Private APIs allowed; no sandbox.
 | Signing | Self-signed identity `Sidestage Local Signing`, fixed bundle id and install path | Accessibility grant survived rebuilds. |
 | Loose windows | Accessory apps: the normal inventory filter. Floating panels: `parent == 0`, level 1–25 (above 19 regular apps only), attribute `0x2` set, at least 100×60 | Seen on 26.7.1: Telephone's call window level 3, tags 0x1004c2002, 300×145; Webex's ringing banner level 25, tags 0x2001004c2802, 332×152; Webex's call window level 8, tags 0x1804c2002, 260×298. Each is listed on one desktop only. Chrome's unused Picture in Picture panel has level 3 but attribute 0x2 clear. Webex's call window is at level 8 only while its desktop is shown; from another desktop it reads level 0 with the same tags, and App Exposé does not list it. So a level-0 window without tag bit 0x1 (every ordinary window seen has it) is a loose window too, not a stage window. `WIN` log lines record every such window. |
 | Pointer at the screen edge | A global `NSEvent` monitor for `.mouseMoved` and `.leftMouseDragged`, added only while the strip of the current Space is hidden; `NSEvent.mouseLocation` against the screen frame | Needs no permission and works on full-screen Spaces. Moves over Sidestage's own windows do not reach it, so the pointer is read again when a delay ends. A transparent sensor window gets no events, and one that takes them would swallow clicks at the edge of every app. |
+| Dock side and hiding | `orientation` (`left` / `bottom` / `right`) and `autohide` in `com.apple.dock`, read for every snapshot after `CFPreferencesAppSynchronize` | 26.7.3: `defaults read com.apple.dock` gives `orientation = left`, `autohide = 1`; a key the user never set is missing (bottom, not hiding). With a hidden Dock on the left `NSScreen.visibleFrame.minX` equals `frame.minX`, so the strip stays 4 pt from the edge. |
 | Full-screen Spaces | `CGSCopyManagedDisplaySpaces` lists them as `type == 4` | Research probe; each also holds an untitled companion window to drop. |
 
 | Full-screen window id | The Space dictionary's `fs_wid` is the real window, `pid` its app | Spike S8: companion window has other tags; `fs_wid` matched the known window. |
@@ -180,6 +181,21 @@ windows never seen on the current Space (only if the cache proves too thin).
       shown on that Space.
     - A status or a call on a hidden Space shows when the strip comes out; an announcement
       (rule 24) appears and fades in place while the strip is not drawn.
+13b. **Position**: setting `stripPosition`, `automatic` (default), `left` or `right`: the screen
+    edge the strip stands at. Everything that has a side follows it: the place in the panel,
+    the way the strip slides out and back, the edge that brings a hidden strip out (rule
+    13a), the marker of the active item (on the side of the screen edge), the chevrons of the
+    handle and the tab, and the window list, which opens toward the middle of the screen.
+    - `automatic` takes the first free side of left, right, bottom. A side is taken by Stage
+      Manager's own strip whenever Stage Manager is on, also while that strip hides itself
+      (the left side, or the right one when the Dock is on the left), and by a Dock that is
+      always shown. A Dock that hides itself takes nothing. So: Dock at the bottom → left,
+      with Stage Manager right; Dock hidden on the left → left; Dock shown on the left →
+      right, with Stage Manager bottom. Until the strip can lie flat, bottom means left.
+    - A set side is taken as it is. A Dock that is always shown there has the strip beside
+      it, not beneath it.
+    - The Dock and Stage Manager are read with every snapshot, so the strip moves within
+      about a second of a change.
 
 ### Full-screen windows
 18. Setting `showFullScreenWindows` (default on): every full-screen window is an item of its
@@ -322,7 +338,8 @@ keeps the room its highlight needs and its neighbours move aside), `sectionSpaci
 `showLooseWindows`, `looseWindowsPosition` (`top` / `bottom`), `showFullScreenWindows`,
 `stripAboveWindows` (default on: the panel at the floating level, above app windows, which
 without Stage Manager would cover it; off: just above the desktop icons, beneath every window),
-`hideInFullScreen` (default on) and `revealDelay` (seconds, 0–0.5, default 0; rule 13a),
+`stripPosition` (rule 13b), `hideInFullScreen` (default on) and `revealDelay` (seconds, 0–0.5,
+default 0; rule 13a),
 `detectCalls`, `callsAtTop`, `detectSound`, `detectScreenSharing`, `micIgnoredApps`, `apiEnabled`, `apiPort`, `apiAllowedOrigins`,
 and the state the strip keeps: `order`, `orderSeeded`, `pins` (rule 11).
 A settings file of an earlier version is taken over: its pinned items start the order and are
