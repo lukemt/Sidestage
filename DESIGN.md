@@ -18,6 +18,7 @@ Personal tool for macOS 26+, Apple Silicon. Private APIs allowed; no sandbox.
 | App Exposé | `AXShowExpose` on the app's Dock item (`AXApplicationDockItem`) | Works for non-frontmost apps with the Dock hidden. Never shows full-screen windows — no setting changes that. From a full-screen Space it returns success and shows nothing (log, 26.7.1). |
 | Signing | Self-signed identity `Sidestage Local Signing`, fixed bundle id and install path | Accessibility grant survived rebuilds. |
 | Loose windows | Accessory apps: the normal inventory filter. Floating panels: `parent == 0`, level 1–25 (above 19 regular apps only), attribute `0x2` set, at least 100×60 | Seen on 26.7.1: Telephone's call window level 3, tags 0x1004c2002, 300×145; Webex's ringing banner level 25, tags 0x2001004c2802, 332×152; Webex's call window level 8, tags 0x1804c2002, 260×298. Each is listed on one desktop only. Chrome's unused Picture in Picture panel has level 3 but attribute 0x2 clear. Webex's call window is at level 8 only while its desktop is shown; from another desktop it reads level 0 with the same tags, and App Exposé does not list it. So a level-0 window without tag bit 0x1 (every ordinary window seen has it) is a loose window too, not a stage window. `WIN` log lines record every such window. |
+| Pointer at the screen edge | A global `NSEvent` monitor for `.mouseMoved` and `.leftMouseDragged`, added only while the strip of the current Space is hidden; `NSEvent.mouseLocation` against the screen frame | Needs no permission and works on full-screen Spaces. Moves over Sidestage's own windows do not reach it, so the pointer is read again when a delay ends. A transparent sensor window gets no events, and one that takes them would swallow clicks at the edge of every app. |
 | Full-screen Spaces | `CGSCopyManagedDisplaySpaces` lists them as `type == 4` | Research probe; each also holds an untitled companion window to drop. |
 
 | Full-screen window id | The Space dictionary's `fs_wid` is the real window, `pid` its app | Spike S8: companion window has other tags; `fs_wid` matched the known window. |
@@ -159,10 +160,26 @@ windows never seen on the current Space (only if the cache proves too thin).
 13. On a full-screen Space the strip is there too: that Space has no stages, so every app is an
     app on another Space (rule 12), the full-screen window's own item (rule 18) is the active
     one, and nothing is stamped (rule 8). Places and sizes stay as they were. The remembered stages are neither used nor changed.
-13a. **Hiding**: the strip's last row is a small grey chevron without a tile. A click hides the
-    strip (live section, items and loose items) on the current Space only and leaves a small
-    glass tab with a chevron at the screen edge; a click on the tab brings the strip back. Other
-    Spaces keep their strip. Remembered per Space until Sidestage quits.
+    The strip starts hidden there (rule 13a).
+13a. **Hiding**: on every Space the strip is shown or hidden. A desktop starts shown, a
+    full-screen Space hidden (setting `hideInFullScreen`, default on). The strip's last row is
+    a small grey chevron without a tile; a click hides the strip (live section, items and loose
+    items) on the current Space only, or shows it there. What the click set is remembered per
+    Space until Sidestage quits and goes before the start value.
+    - A hidden strip leaves a small glass tab with a chevron at the screen edge on a desktop
+      (a click shows the strip there), and nothing on a full-screen Space.
+    - **Coming out**: when the pointer touches the strip's screen edge (its whole length, the
+      outermost 2 pt) with no button down, the hidden strip slides out after `revealDelay`
+      (default 0, up to 0.5 s; a pointer that leaves the edge before that ends it). It stays
+      while the pointer is over the strip or in the band beside it: the whole length of the
+      edge, from the edge to the strip's inner side and twice the strip's thickness beyond
+      (196 pt at the default size). 0.3 s after the pointer left the band it slides back;
+      a pointer back in the band keeps it. It never slides back while an item is dragged or
+      a menu of the strip is open.
+    - While it is out, the chevron of the last row points inward and a click keeps the strip
+      shown on that Space.
+    - A status or a call on a hidden Space shows when the strip comes out; an announcement
+      (rule 24) appears and fades in place while the strip is not drawn.
 
 ### Full-screen windows
 18. Setting `showFullScreenWindows` (default on): every full-screen window is an item of its
@@ -275,10 +292,10 @@ windows never seen on the current Space (only if the cache proves too thin).
 28. Setting `detectScreenSharing` (default on): while something records or shares the screen
     (a display or a window as a stream; a screenshot does not count; read once a second), the
     strip's background has a purple wash and rim, drawn also for background `none` and on the
-    collapsed tab, and announcements only set their mark (rule 24). Sharing ends 2 s after the
+    tab of a hidden strip, and announcements only set their mark (rule 24). Sharing ends 2 s after the
     capture stops. macOS does not say which app captures, so no item is marked.
 28a. **Announcements while sharing**: while the screen is shared the strip's context menu (on
-    the background, the collapsed tab and every item) has the toggle "Show Announcements While
+    the background, the tab of a hidden strip and every item) has the toggle "Show Announcements While
     Sharing". On, announcements show as usual for the rest of this share; turned off again, a
     panel on screen fades as when sharing starts. It is not a setting: it turns itself off when
     the share ends (after the 2 s of rule 28, so a share that restarts keeps it), and the next
@@ -305,6 +322,7 @@ keeps the room its highlight needs and its neighbours move aside), `sectionSpaci
 `showLooseWindows`, `looseWindowsPosition` (`top` / `bottom`), `showFullScreenWindows`,
 `stripAboveWindows` (default on: the panel at the floating level, above app windows, which
 without Stage Manager would cover it; off: just above the desktop icons, beneath every window),
+`hideInFullScreen` (default on) and `revealDelay` (seconds, 0–0.5, default 0; rule 13a),
 `detectCalls`, `callsAtTop`, `detectSound`, `detectScreenSharing`, `micIgnoredApps`, `apiEnabled`, `apiPort`, `apiAllowedOrigins`,
 and the state the strip keeps: `order`, `orderSeeded`, `pins` (rule 11).
 A settings file of an earlier version is taken over: its pinned items start the order and are
@@ -337,7 +355,7 @@ twice, and it needed the Spaces set up just so. Replaced by the fixed order (rul
 recency decides the size only.
 
 ## Later
-Edge-hover reveal, zoom padding, thumbnails, multi-display, extra buttons and widgets
+Zoom padding, thumbnails, multi-display, extra buttons and widgets
 (the strip model is a list of typed items so these slot in), hiding the strip while Exposé is open.
 Status: a helper for the microphone and camera state of Teams (Discord's mute state is done,
 rule 27), the camera as a call sign, one item for a call app's loose call window and its live item, further

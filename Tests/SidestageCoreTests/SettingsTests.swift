@@ -35,6 +35,21 @@ import Testing
         #expect(s.apiPort == 47600)
         #expect(s.apiAllowedOrigins.isEmpty)
         #expect(s.order.isEmpty && s.pins.isEmpty)
+        #expect(s.hideInFullScreen)
+        #expect(s.revealDelay == 0)
+    }
+
+    @Test func peekSettingsRoundTripAndClamp() throws {
+        var s = SidestageSettings(hideInFullScreen: false, revealDelay: 0.15)
+        let data = try JSONEncoder().encode(s)
+        #expect(try JSONDecoder().decode(SidestageSettings.self, from: data) == s)
+        #expect(s.effectiveRevealDelay == 0.15)
+        s.revealDelay = 3
+        #expect(s.effectiveRevealDelay == 0.5)
+        s.revealDelay = -1
+        #expect(s.effectiveRevealDelay == 0)
+        s.revealDelay = .nan
+        #expect(s.effectiveRevealDelay == 0)
     }
 
     @Test func statusSettingsRoundTripClampAndFallBack() throws {

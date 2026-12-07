@@ -109,6 +109,20 @@ struct StripViewLayout {
         #expect(handle.width < shown.width / 2)
     }
 
+    @Test func aHiddenStripWithoutTabDrawsNothing() {
+        let hidden = state(items: [item("a"), item("b")])
+        hidden.isCollapsed = true
+        hidden.showsEdgeTab = false
+        #expect(measure(hidden) == .zero)
+    }
+
+    @Test func aPeekingStripIsTheWholeStrip() {
+        let items = [item("a"), item("b"), item("c")]
+        let peeking = state(items: items)
+        peeking.isPeeking = true
+        #expect(measure(peeking) == measure(state(items: items)))
+    }
+
     @Test func iconGapFollowsTheSetting() {
         let items = [item("a"), item("b"), item("c")]
         let base = state(items: items)

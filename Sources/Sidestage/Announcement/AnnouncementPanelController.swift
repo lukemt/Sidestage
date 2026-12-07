@@ -118,7 +118,7 @@ final class AnnouncementPanelController: AnnouncementPresenting {
             display: AnnouncementOverlay(),
             target: { [weak state, weak panelController] app in
                 guard let state, let panelController,
-                      // On a full-screen Space the strip is not there (rule 13).
+                      // A hidden strip draws no item to fly to (rule 13a).
                       panelController.panel.isVisible, panelController.panel.isOnActiveSpace,
                       let id = Self.targetItemID(for: app, live: state.live, items: state.items),
                       let frame = panelController.screenFrame(forItemID: id),

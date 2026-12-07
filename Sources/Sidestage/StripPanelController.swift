@@ -133,6 +133,16 @@ final class StripPanelController {
         return window.convertToScreen(hostingView.convert(rect, to: nil))
     }
 
+    /// Rule 13a: where the pointer is against the strip's screen edge and its band. A pressed
+    /// button (a window or a selection dragged to the edge) is no touch.
+    func pointerPosition() -> (onEdge: Bool, inBand: Bool) {
+        guard let screen = NSScreen.screens.first else { return (false, false) }
+        let position = PeekGeometry.position(
+            depth: PeekGeometry.depth(of: NSEvent.mouseLocation, from: state.edge, in: screen.frame),
+            bandDepth: PeekGeometry.bandDepth(edge: state.edge, screen: screen.frame, panel: panel.frame))
+        return (position.onEdge && NSEvent.pressedMouseButtons == 0, position.inBand)
+    }
+
     private func targetFrame() -> CGRect? {
         guard let screen = NSScreen.screens.first ?? NSScreen.main else { return nil }
         return Self.panelFrame(

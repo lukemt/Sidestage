@@ -82,6 +82,19 @@ struct SettingsView: View {
                 }
                 Toggle("Line between sections", isOn: $store.settings.showSectionDivider)
                 Toggle("Keep the strip above windows", isOn: $store.settings.stripAboveWindows)
+                Toggle("Hide the strip in full screen", isOn: $store.settings.hideInFullScreen)
+                LabeledContent(
+                    "Reveal delay: \(Int((store.settings.effectiveRevealDelay * 1000).rounded())) ms"
+                ) {
+                    Slider(
+                        value: $store.settings.revealDelay,
+                        in: SidestageSettings.revealDelayRange, step: 0.05
+                    )
+                    .frame(width: 200)
+                }
+                Text("A hidden strip comes out when the pointer touches its screen edge, and goes back when the pointer leaves it. Its last row keeps it shown.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             Section {

@@ -52,6 +52,43 @@ struct PanelControllerTests {
         #expect(tiny.height == 1)
     }
 
+    @Test func pointerDepthFromEveryEdge() {
+        let screen = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        let point = CGPoint(x: 30, y: 100)
+        #expect(PeekGeometry.depth(of: point, from: .left, in: screen) == 30)
+        #expect(PeekGeometry.depth(of: point, from: .right, in: screen) == 970)
+        #expect(PeekGeometry.depth(of: point, from: .bottom, in: screen) == 100)
+        #expect(PeekGeometry.depth(of: point, from: .top, in: screen) == 700)
+        // Beside the screen (another display above it): no depth.
+        #expect(PeekGeometry.depth(of: CGPoint(x: 0, y: 900), from: .left, in: screen) == nil)
+        #expect(PeekGeometry.depth(of: CGPoint(x: 1200, y: 0), from: .bottom, in: screen) == nil)
+    }
+
+    @Test func bandIsTheStripAndTwiceItsThickness() {
+        let screen = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        let left = CGRect(x: 4, y: 8, width: 64, height: 754)
+        #expect(PeekGeometry.bandDepth(edge: .left, screen: screen, panel: left) == 196)
+        let right = CGRect(x: 932, y: 8, width: 64, height: 754)
+        #expect(PeekGeometry.bandDepth(edge: .right, screen: screen, panel: right) == 196)
+        let bottom = CGRect(x: 8, y: 4, width: 984, height: 64)
+        #expect(PeekGeometry.bandDepth(edge: .bottom, screen: screen, panel: bottom) == 196)
+        // Under a menu bar of 30: the band reaches as far beyond the strip.
+        let top = CGRect(x: 8, y: 702, width: 984, height: 64)
+        #expect(PeekGeometry.bandDepth(edge: .top, screen: screen, panel: top) == 226)
+    }
+
+    @Test func theLastRowCountsAsTouching() {
+        // At the far edges the pointer reads as the screen's maximum itself: depth 0.
+        #expect(PeekGeometry.position(depth: 0, bandDepth: 196) == (true, true))
+        #expect(PeekGeometry.position(depth: 2, bandDepth: 196) == (true, true))
+        #expect(PeekGeometry.position(depth: 3, bandDepth: 196) == (false, true))
+        #expect(PeekGeometry.position(depth: 196, bandDepth: 196) == (false, true))
+        #expect(PeekGeometry.position(depth: 197, bandDepth: 196) == (false, false))
+        // On the display beyond the edge.
+        #expect(PeekGeometry.position(depth: -40, bandDepth: 196) == (false, false))
+        #expect(PeekGeometry.position(depth: nil, bandDepth: 196) == (false, false))
+    }
+
     @Test func itemScreenFrameFromTheFlippedHostingView() {
         let state = StripViewState()
         let controller = StripPanelController(state: state)

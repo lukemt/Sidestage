@@ -52,6 +52,11 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
     /// The strip floats above app windows (on) or sits just above the desktop, beneath every
     /// window (off). Without Stage Manager windows would cover it otherwise.
     public var stripAboveWindows: Bool
+    /// Rule 13a: the strip starts hidden on a full-screen Space.
+    public var hideInFullScreen: Bool
+    /// Rule 13a: seconds the pointer rests at the screen edge before a hidden strip comes out;
+    /// read through `effectiveRevealDelay`.
+    public var revealDelay: Double
     /// Rule 25: an app holding the microphone gets a `call` status.
     public var detectCalls: Bool
     /// Rule 25: an app playing sound gets a `sound` status.
@@ -89,6 +94,7 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
     public static let sectionSpacingRange: ClosedRange<Double> = 0...32
     public static let defaultOtherSpaceOpacity: Double = 1
     public static let otherSpaceOpacityRange: ClosedRange<Double> = 0.2...1
+    public static let revealDelayRange: ClosedRange<Double> = 0...0.5
     public static let defaultAPIPort = 47600
     public static let apiPortRange: ClosedRange<Int> = 1024...65535
     public static let defaultLargeCount = 6
@@ -109,6 +115,8 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         looseWindowsPosition: LooseWindowsPosition = .top,
         showFullScreenWindows: Bool = true,
         stripAboveWindows: Bool = true,
+        hideInFullScreen: Bool = true,
+        revealDelay: Double = 0,
         detectCalls: Bool = true,
         detectSound: Bool = true,
         callsAtTop: Bool = false,
@@ -142,6 +150,8 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         self.looseWindowsPosition = looseWindowsPosition
         self.showFullScreenWindows = showFullScreenWindows
         self.stripAboveWindows = stripAboveWindows
+        self.hideInFullScreen = hideInFullScreen
+        self.revealDelay = revealDelay
         self.detectCalls = detectCalls
         self.detectSound = detectSound
         self.callsAtTop = callsAtTop
@@ -175,6 +185,13 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         return min(max(otherSpaceOpacity, range.lowerBound), range.upperBound)
     }
 
+    /// `revealDelay` clamped to `revealDelayRange`; a non-finite value means no delay.
+    public var effectiveRevealDelay: Double {
+        guard revealDelay.isFinite else { return 0 }
+        let range = SidestageSettings.revealDelayRange
+        return min(max(revealDelay, range.lowerBound), range.upperBound)
+    }
+
     /// `largeCount` clamped to `largeCountRange`.
     public var effectiveLargeCount: Int {
         min(max(largeCount, SidestageSettings.largeCountRange.lowerBound), SidestageSettings.largeCountRange.upperBound)
@@ -194,6 +211,7 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         case multiWindowClick, iconSize, background,
             itemSpacing, sectionSpacing, showSectionDivider, otherSpaceOpacity, showSpaceNumbers,
             showLooseWindows, looseWindowsPosition, showFullScreenWindows, stripAboveWindows,
+            hideInFullScreen, revealDelay,
             detectCalls, detectSound, callsAtTop, detectScreenSharing, micIgnoredApps, apiEnabled, apiPort, apiAllowedOrigins,
             groupByDesktop, largeCount, smallCount, order, orderSeeded, pins
     }
@@ -246,6 +264,9 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
             ?? d.showFullScreenWindows
         stripAboveWindows =
             (try? c.decodeIfPresent(Bool.self, forKey: .stripAboveWindows)) ?? d.stripAboveWindows
+        hideInFullScreen =
+            (try? c.decodeIfPresent(Bool.self, forKey: .hideInFullScreen)) ?? d.hideInFullScreen
+        revealDelay = (try? c.decodeIfPresent(Double.self, forKey: .revealDelay)) ?? d.revealDelay
         detectCalls = (try? c.decodeIfPresent(Bool.self, forKey: .detectCalls)) ?? d.detectCalls
         detectSound = (try? c.decodeIfPresent(Bool.self, forKey: .detectSound)) ?? d.detectSound
         callsAtTop = (try? c.decodeIfPresent(Bool.self, forKey: .callsAtTop)) ?? d.callsAtTop
@@ -300,6 +321,8 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         try c.encode(looseWindowsPosition, forKey: .looseWindowsPosition)
         try c.encode(showFullScreenWindows, forKey: .showFullScreenWindows)
         try c.encode(stripAboveWindows, forKey: .stripAboveWindows)
+        try c.encode(hideInFullScreen, forKey: .hideInFullScreen)
+        try c.encode(revealDelay, forKey: .revealDelay)
         try c.encode(detectCalls, forKey: .detectCalls)
         try c.encode(detectSound, forKey: .detectSound)
         try c.encode(callsAtTop, forKey: .callsAtTop)

@@ -475,8 +475,79 @@ struct StripModelTests {
         rig.inventory.space = SpaceInfo(id: 1, kind: .user)
         rig.model.refresh()
         #expect(rig.model.state.isCollapsed)
+        #expect(rig.model.state.showsEdgeTab)
         rig.model.toggleHidden()
         #expect(!rig.model.state.isCollapsed)
+    }
+
+    @Test func fullScreenSpacesStartHidden() {
+        let rig = Rig()
+        rig.twoStages()
+        rig.inventory.windows.append(
+            WindowInfo(id: 9, appID: "F", appName: "F", spaceID: 9, spaceKind: .fullscreen, order: 0))
+        rig.model.refresh()
+        #expect(!rig.model.state.isCollapsed)
+
+        // Hidden there, and without a tab over the full-screen window.
+        rig.inventory.space = SpaceInfo(id: 9, kind: .fullscreen)
+        rig.model.refresh()
+        #expect(rig.model.state.isCollapsed)
+        #expect(!rig.model.state.showsEdgeTab)
+
+        // The handle shows it on that Space, and that is remembered.
+        rig.model.toggleHidden()
+        #expect(!rig.model.state.isCollapsed)
+        rig.inventory.space = SpaceInfo(id: 1, kind: .user)
+        rig.model.refresh()
+        #expect(!rig.model.state.isCollapsed)
+        rig.inventory.space = SpaceInfo(id: 9, kind: .fullscreen)
+        rig.model.refresh()
+        #expect(!rig.model.state.isCollapsed)
+        rig.model.toggleHidden()
+        #expect(rig.model.state.isCollapsed)
+
+        // The setting off: a full-screen Space is like a desktop.
+        let plain = Rig()
+        plain.settings.settings.hideInFullScreen = false
+        plain.twoStages()
+        plain.inventory.space = SpaceInfo(id: 9, kind: .fullscreen)
+        plain.model.refresh()
+        #expect(!plain.model.state.isCollapsed)
+    }
+
+    @Test func theHandleKeepsAPeekingStripShown() {
+        let rig = Rig()
+        var pointer = (onEdge: false, inBand: false)
+        let peek = EdgePeekTracker(probe: { pointer }, monitorsPointer: false)
+        rig.model.peek = peek
+        rig.twoStages()
+        rig.model.refresh()
+        rig.model.toggleHidden()
+        #expect(rig.model.state.isCollapsed && !rig.model.state.isPeeking)
+
+        // The pointer touches the edge: the strip is out, and no longer collapsed.
+        pointer = (true, true)
+        peek.pointerMoved()
+        #expect(rig.model.state.isPeeking && !rig.model.state.isCollapsed)
+
+        // Its handle keeps it: shown, and the edge is no longer watched.
+        rig.model.toggleHidden()
+        #expect(!rig.model.state.isPeeking && !rig.model.state.isCollapsed)
+        pointer = (false, false)
+        peek.pointerMoved()
+        #expect(!rig.model.state.isCollapsed)
+        #expect(!peek.isRevealed)
+    }
+
+    @Test func aShownSpaceIsNotArmed() {
+        let rig = Rig()
+        let peek = EdgePeekTracker(probe: { (true, true) }, monitorsPointer: false)
+        rig.model.peek = peek
+        rig.twoStages()
+        rig.model.refresh()
+        peek.pointerMoved()
+        #expect(!peek.isRevealed)
+        #expect(!rig.model.state.isPeeking)
     }
 
     @Test func fullScreenShowsItsWindowActiveAndTheDesktopDimmed() {

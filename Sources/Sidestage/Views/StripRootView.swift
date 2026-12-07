@@ -115,13 +115,16 @@ struct StripRootView: View {
     var body: some View {
         ZStack(alignment: .leading) {
             if state.isCollapsed {
-                // Hidden: only the handle stays, at the screen edge, to bring the strip back.
-                HideHandleView(collapsed: true, iconSize: state.iconSize, shared: state.isScreenShared) {
-                    state.handler?.toggleHidden()
+                // Hidden: only the tab stays, at the screen edge, to bring the strip back. On
+                // a full-screen Space not even that (rule 13a).
+                if state.showsEdgeTab {
+                    HideHandleView(mode: .tab, iconSize: state.iconSize, shared: state.isScreenShared) {
+                        state.handler?.toggleHidden()
+                    }
+                    .opacity(state.isEmpty ? 0 : 1)
+                    .contextMenu { stripMenu }
+                    .transition(.opacity)
                 }
-                .opacity(state.stripIsEmpty ? 0 : 1)
-                .contextMenu { stripMenu }
-                .transition(.opacity)
             } else {
                 strip
                     .transition(.move(edge: .leading).combined(with: .opacity))
@@ -136,7 +139,7 @@ struct StripRootView: View {
         .animation(.spring(response: 0.35, dampingFraction: 0.82), value: layoutKey)
         // Also moves the neighbours of the active item when it needs room for its highlight.
         .animation(.easeInOut(duration: 0.22), value: activeKey)
-        .animation(.easeInOut(duration: 0.25), value: state.isCollapsed)
+        .animation(.easeOut(duration: 0.2), value: state.isCollapsed)
         .animation(.easeInOut(duration: 0.3), value: state.isScreenShared)
     }
 
@@ -166,8 +169,11 @@ struct StripRootView: View {
                         .transition(itemTransition)
                 }
             }
-            // The last row: a small handle that hides the strip.
-            HideHandleView(collapsed: false, iconSize: iconSize) { state.handler?.toggleHidden() }
+            // The last row: a small handle that hides the strip, or keeps one that is only
+            // out at the edge.
+            HideHandleView(mode: state.isPeeking ? .keep : .hide, iconSize: iconSize) {
+                state.handler?.toggleHidden()
+            }
         }
         .padding(.vertical, StripLayout.contentPadding)
         .frame(width: StripLayout.panelWidth(iconSize: iconSize))
@@ -222,10 +228,17 @@ struct DragOverlayView: View {
     }
 }
 
-/// The handle that hides the strip (its last row: a small grey chevron, no tile) or brings it
+/// The handle that hides the strip (its last row: a small grey chevron, no tile), keeps a strip
+/// that is out at the edge (the same row, the chevron pointing inward) or brings a hidden one
 /// back (alone at the screen edge: a small glass tab with a chevron, visible on any wallpaper).
 struct HideHandleView: View {
-    let collapsed: Bool
+    enum Mode {
+        case hide
+        case keep
+        case tab
+    }
+
+    let mode: Mode
     let iconSize: Double
     /// Rule 28: tints the collapsed tab while the screen is shared.
     var shared = false
@@ -234,25 +247,35 @@ struct HideHandleView: View {
 
     var body: some View {
         Group {
-            if collapsed { tab } else { chevron }
+            if mode == .tab { tab } else { chevron }
         }
         .contentShape(Rectangle())
         .onTapGesture(perform: action)
         .onHover { hovering = $0 }
-        .help(collapsed ? "Show Sidestage on this desktop" : "Hide Sidestage on this desktop")
+        .help(help)
         .accessibilityElement()
-        .accessibilityLabel(collapsed ? "Show Sidestage" : "Hide Sidestage")
+        .accessibilityLabel(mode == .hide ? "Hide Sidestage" : "Show Sidestage")
         .accessibilityAddTraits(.isButton)
     }
 
+    private var help: String {
+        switch mode {
+        case .hide: "Hide Sidestage here"
+        case .keep: "Keep Sidestage shown here"
+        case .tab: "Show Sidestage here"
+        }
+    }
+
     /// The whole row is the click target (icon wide, about half an icon high); on hover a
-    /// rounded highlight appears behind the chevron and the chevron nudges toward the edge.
+    /// rounded highlight appears behind the chevron and the chevron nudges the way it points:
+    /// toward the edge to hide, inward to keep.
     private var chevron: some View {
         let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
-        return Image(systemName: "chevron.left")
+        let keeps = mode == .keep
+        return Image(systemName: keeps ? "chevron.right" : "chevron.left")
             .font(.system(size: max(12, iconSize * 0.28), weight: .bold))
             .foregroundStyle(Color.primary.opacity(hovering ? 0.9 : 0.45))
-            .offset(x: hovering ? -3 : 0)
+            .offset(x: hovering ? (keeps ? 3 : -3) : 0)
             .frame(width: iconSize, height: max(26, iconSize * 0.56))
             .background(shape.fill(Color.primary.opacity(hovering ? 0.14 : 0)))
             .overlay(shape.strokeBorder(Color.primary.opacity(hovering ? 0.18 : 0), lineWidth: 0.5))

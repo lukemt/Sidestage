@@ -67,6 +67,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             panelController?.setAboveWindows($0.stripAboveWindows)
         }
         model.menuAnchorView = panelController.hostingView
+        model.peek = EdgePeekTracker(probe: { [weak panelController] in
+            panelController?.pointerPosition() ?? (false, false)
+        })
         model.onContentChange = { [weak panelController] in panelController?.contentDidChange() }
 
         let settingsWindow = SettingsWindowController(store: settings)

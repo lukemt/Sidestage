@@ -68,8 +68,9 @@ To update, pull and run `scripts/run.sh` again.
 Without Stage Manager each app is one item and the frontmost app is highlighted. With Stage
 Manager an item is a stage: one app icon, or several when the stage holds windows of several
 apps.
-On a full-screen app the strip floats over it: the app's own item is highlighted, everything
-else is shown as on another desktop.
+On a full-screen app the strip is hidden. Move the pointer to the screen edge and it slides out
+over the app: the app's own item is highlighted, everything else is shown as on another
+desktop. It slides back when the pointer leaves it.
 
 ## Use
 
@@ -80,10 +81,12 @@ else is shown as on another desktop.
   so that it never shrinks.
 - Right-click the strip for Settings and Quit.
 - Click the small grey arrow at the bottom of the strip to hide it on the current desktop;
-  click the small tab left at the screen edge to bring it back. Other desktops keep their strip.
+  other desktops keep their strip. A hidden strip slides out while the pointer is at its
+  screen edge. To keep it, click the arrow again, or the small tab left at the edge.
 
 Settings cover the number of large and small items, grouping by desktop, icon size, gaps,
-background, whether the strip stays above windows (on by default), ghost items, calls and
+background, whether the strip stays above windows (on by default), hiding in full screen and
+how long the pointer rests at the edge before a hidden strip comes out, ghost items, calls and
 status from other apps. They are stored in
 `~/Library/Application Support/Sidestage/settings.json`.
 

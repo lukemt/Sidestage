@@ -125,7 +125,7 @@ protocol StripActionHandler: AnyObject {
     func openAccessibilitySettings()
     func openSettings()
     func quit()
-    /// The strip's hide handle: hide the strip on the current desktop, or show it again.
+    /// The strip's hide handle: hide the strip on the current Space, or show it there (rule 13a).
     func toggleHidden()
     /// Rule 28a: show announcements for the rest of this screen share, or marks only again.
     func toggleAnnouncementsWhileShared()
@@ -161,9 +161,15 @@ final class StripViewState {
     var looseAtTop: Bool = true
     /// Show the small Accessibility warning item at the top of the strip.
     var showsPermissionWarning: Bool = false
-    /// The user hid the strip on this desktop with its handle (rule 13a): only the tab that
-    /// brings it back is drawn.
+    /// The screen edge the strip sits on.
+    var edge: StripEdge = .left
+    /// Rule 13a: the strip is hidden on this Space and not out: at most the tab is drawn.
     var isCollapsed: Bool = false
+    /// Rule 13a: a hidden strip is out because the pointer is at its edge; its handle then
+    /// keeps it shown.
+    var isPeeking: Bool = false
+    /// Rule 13a: a hidden strip leaves a tab at the edge (not on a full-screen Space).
+    var showsEdgeTab: Bool = true
 
     /// Rule 11a: the item being dragged. It is drawn as a gap; a copy follows the pointer.
     var draggedID: String?

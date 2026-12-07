@@ -54,8 +54,20 @@ final class StripModel: StripActionHandler {
     @ObservationIgnored private var crossSpaceOrigin: SpaceID?
     @ObservationIgnored private var spaceChangedAt: Date?
     @ObservationIgnored private var settleDeadline: Date?
-    /// Rule 13a: the Spaces the user hid the strip on.
-    @ObservationIgnored private var hiddenSpaces: Set<SpaceID> = []
+    /// Rule 13a: the Spaces whose strip the user showed (true) or hid with the handle. The
+    /// others have their default: a full-screen Space hidden, a desktop shown.
+    @ObservationIgnored private var shownOverride: [SpaceID: Bool] = [:]
+    /// Rule 13a: brings a hidden strip out at the screen edge. Without one it stays hidden.
+    @ObservationIgnored var peek: EdgePeekTracker? {
+        didSet {
+            peek?.isHeld = { [weak self] in self?.state.draggedID != nil }
+            peek?.onChange = { [weak self] in
+                guard let self else { return }
+                log.write("PEEK out=\(peek?.isRevealed ?? false)")
+                if publishVisibility() { onContentChange?() }
+            }
+        }
+    }
     /// Rule 11a: the drag in progress.
     @ObservationIgnored private var dragSession: DragSession?
     @ObservationIgnored private var dragEndedAt: Date?
@@ -497,8 +509,6 @@ final class StripModel: StripActionHandler {
 
     private func publish() {
         var changed = applyAppearance()
-        let collapsed = snapshot.map { hiddenSpaces.contains($0.currentSpaceID) } ?? false
-        if state.isCollapsed != collapsed { state.isCollapsed = collapsed; changed = true }
         let size = CGFloat(clampedIconSize)
         let names = Dictionary(
             snapshot?.windows.map { ($0.appID, $0.appName) } ?? [], uniquingKeysWith: { first, _ in first })
@@ -578,7 +588,30 @@ final class StripModel: StripActionHandler {
         }
         if state.live != live { state.live = live; changed = true }
         if state.items != shown { state.items = shown; changed = true }
+        if publishVisibility() { changed = true }
         if changed { onContentChange?() }
+    }
+
+    /// Rule 13a: the strip of the current Space is hidden.
+    private var isHidden: Bool {
+        guard let snapshot else { return false }
+        return !(shownOverride[snapshot.currentSpaceID]
+            ?? !(snapshot.currentSpaceIsFullScreen && settings.settings.hideInFullScreen))
+    }
+
+    /// Rule 13a: hidden, out at the edge, or shown. Also watches the edge only while the strip
+    /// is hidden. Returns true when anything changed.
+    private func publishVisibility() -> Bool {
+        let hidden = isHidden
+        peek?.revealDelay = settings.settings.effectiveRevealDelay
+        peek?.setArmed(hidden && !state.isEmpty)
+        let out = hidden && peek?.isRevealed == true
+        let tab = !(snapshot?.currentSpaceIsFullScreen ?? false)
+        var changed = false
+        if state.isCollapsed != (hidden && !out) { state.isCollapsed = hidden && !out; changed = true }
+        if state.isPeeking != out { state.isPeeking = out; changed = true }
+        if state.showsEdgeTab != tab { state.showsEdgeTab = tab; changed = true }
+        return changed
     }
 
     /// Display name of an app: the running app, else the installed bundle, else the id.
@@ -923,11 +956,12 @@ final class StripModel: StripActionHandler {
 
     // MARK: App actions
 
-    /// Rule 13a: hides the strip on the current Space, or shows it again.
+    /// Rule 13a: hides the strip on the current Space, or shows it there (also one that is
+    /// out at the edge: it then stays).
     func toggleHidden() {
         guard let space = snapshot?.currentSpaceID else { return }
-        if hiddenSpaces.remove(space) == nil { hiddenSpaces.insert(space) }
-        log.write("HIDE space=\(space) hidden=\(hiddenSpaces.contains(space))")
+        shownOverride[space] = isHidden
+        log.write("HIDE space=\(space) hidden=\(isHidden)")
         reapply()
     }
 
