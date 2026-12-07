@@ -15,7 +15,7 @@ Personal tool for macOS 26+, Apple Silicon. Private APIs allowed; no sandbox.
 | Stage membership | WindowManager AX tree: `AXApplication → AXGroup → AXList → AXButton`, attribute `AXWindowsIDs` = window ids of one parked stage | Works with the Stage Manager strip auto-hidden. Lists only the visible stages (4 here); overflow stages are missing. |
 | Active stage | Current-Space windows that are on-screen (`kCGWindowIsOnscreen`) and not in any AX stage | Parked visible stages are on-screen but in AX; overflow stages are off-screen. |
 | Activation | `NSRunningApplication.activate`, verify after ~250 ms that the app is frontmost and the window is the topmost one on screen, retry with `_SLPSSetFrontProcessWithOptions(psn, wid, 0x200)` + make-key event + `kAXRaiseAction` | Native Stage Manager animation with every path. Public call alone missed ~1 in 5 clicks in the log. It can also front Chrome and leave its window behind a web app window, so the app's own window order is not enough to verify. |
-| App Exposé | `AXShowExpose` on the app's Dock item (`AXApplicationDockItem`) | Works for non-frontmost apps with the Dock hidden. Never shows full-screen windows — no setting changes that. |
+| App Exposé | `AXShowExpose` on the app's Dock item (`AXApplicationDockItem`) | Works for non-frontmost apps with the Dock hidden. Never shows full-screen windows — no setting changes that. From a full-screen Space it returns success and shows nothing (log, 26.7.1). |
 | Signing | Self-signed identity `Sidestage Local Signing`, fixed bundle id and install path | Accessibility grant survived rebuilds. |
 | Loose windows | Accessory apps: the normal inventory filter. Floating panels: `parent == 0`, level 1–25 (above 19 regular apps only), attribute `0x2` set, at least 100×60 | Seen on 26.7.1: Telephone's call window level 3, tags 0x1004c2002, 300×145; Webex's ringing banner level 25, tags 0x2001004c2802, 332×152; Webex's call window level 8, tags 0x1804c2002, 260×298. Each is listed on one desktop only. Chrome's unused Picture in Picture panel has level 3 but attribute 0x2 clear. Webex's call window is at level 8 only while its desktop is shown; from another desktop it reads level 0 with the same tags, and App Exposé does not list it. So a level-0 window without tag bit 0x1 (every ordinary window seen has it) is a loose window too, not a stage window. `WIN` log lines record every such window. |
 | Full-screen Spaces | `CGSCopyManagedDisplaySpaces` lists them as `type == 4` | Research probe; each also holds an untitled companion window to drop. |
@@ -289,7 +289,9 @@ windows never seen on the current Space (only if the cache proves too thin).
     active, do nothing.
 15. Item with the multi-window look, setting `multiWindowClick`:
     - `automatic` (default): native App Exposé, unless the app has a full-screen window that is
-      no item of its own (rule 18 off) — then the own window list.
+      no item of its own (rule 18 off) — then the own window list. From a full-screen Space the
+      click first goes to the app's desktop, through its front window there, and opens Exposé
+      on arrival.
     - `windowList`: always the own window list (all windows of the app on every Space).
     - `activateThenChoose`: activate the most recent stage; a click while active opens the chooser.
 16. Multi-app items with more than one stage use the first app's windows for the chooser.

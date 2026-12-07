@@ -36,8 +36,10 @@ import Testing
 
 @MainActor private final class FakeActivator: WindowActivator {
     var activated: [(WindowID, AppID)] = []
+    var onActivate: (WindowID) -> Void = { _ in }
     func activate(windowID: WindowID, appID: AppID) async -> Bool {
         activated.append((windowID, appID))
+        onActivate(windowID)
         return true
     }
 }
@@ -161,6 +163,25 @@ struct StripModelTests {
         rig.model.click(itemID: "app:A@1", anchor: .zero)
         #expect(presented.count == 1)
         #expect(Set(presented[0].1.map(\.id)) == [2, 3])
+        rig.model.stop()
+    }
+
+    @Test func exposeFromAFullScreenSpaceGoesToTheAppsDesktopFirst() async {
+        let rig = Rig()
+        rig.inventory.windows = [
+            WindowInfo(id: 9, appID: "C", appName: "C", spaceID: 5, spaceKind: .fullscreen, order: 0),
+            rig.win(2, "A", order: 0), rig.win(3, "A", order: 1),
+        ]
+        rig.inventory.space = SpaceInfo(id: 5, kind: .fullscreen)
+        rig.inventory.order = [1, 5]
+        rig.model.refresh()
+        let inventory = rig.inventory
+        rig.activator.onActivate = { _ in inventory.space = SpaceInfo(id: 1, kind: .user) }
+        rig.model.click(itemID: "app:A@1", anchor: .zero)
+        #expect(rig.expose.apps.isEmpty)
+        await rig.model.lastActionTask?.value
+        #expect(rig.activator.activated.map(\.0) == [2])
+        #expect(rig.expose.apps == ["A"])
         rig.model.stop()
     }
 

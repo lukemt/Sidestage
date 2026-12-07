@@ -674,19 +674,36 @@ final class StripModel: StripActionHandler {
             predictActivation(appID: appID, windowID: wid)
             runActivation(windowID: wid, appID: appID)
         case .nativeExpose(let app):
-            let ok = services.expose.showExpose(for: app)
-            log.write("EXPOSE app=\(app) ok=\(ok)")
-            if !ok {
-                let windows = ClickResolver.chooserWindows(for: app, snapshot: snapshot)
-                if !windows.isEmpty {
-                    log.write("EXPOSE fallback to chooser app=\(app)")
-                    presentChooser(app, windows, anchor)
-                }
+            // From a full-screen Space the Dock reports success and shows nothing. So go to a
+            // desktop of the app first, through its front window there, then open Exposé.
+            let door = ClickResolver.chooserWindows(for: app, snapshot: snapshot).first {
+                $0.spaceKind == .user && !$0.isMinimized && (item.spaceID == nil || $0.spaceID == item.spaceID)
             }
-            scheduleRefresh(after: 0.5)
+            if snapshot.currentSpaceIsFullScreen, let door {
+                log.write("EXPOSE app=\(app) from full screen: going through wid=\(door.id) space=\(door.spaceID)")
+                runActivation(windowID: door.id, appID: app, then: (door.spaceID, { [weak self] in
+                    self?.showExpose(app, snapshot: snapshot, anchor: anchor)
+                }))
+            } else {
+                showExpose(app, snapshot: snapshot, anchor: anchor)
+            }
         case .windowList(let app, let windows):
             presentChooser(app, windows, anchor)
         }
+    }
+
+    /// Native App Exposé; the own window list when the Dock refuses.
+    private func showExpose(_ app: AppID, snapshot: SystemSnapshot, anchor: CGRect) {
+        let ok = services.expose.showExpose(for: app)
+        log.write("EXPOSE app=\(app) ok=\(ok)")
+        if !ok {
+            let windows = ClickResolver.chooserWindows(for: app, snapshot: snapshot)
+            if !windows.isEmpty {
+                log.write("EXPOSE fallback to chooser app=\(app)")
+                presentChooser(app, windows, anchor)
+            }
+        }
+        scheduleRefresh(after: 0.5)
     }
 
     /// Clears the `announce` statuses of the item's apps. Returns true when one of them had a
@@ -741,7 +758,12 @@ final class StripModel: StripActionHandler {
            window.spaceID != snapshot.currentSpaceID,
            let door = Self.doorWindow(to: window, in: snapshot) {
             log.write("CLICK loose wid=\(front) is on space=\(window.spaceID): going through wid=\(door.id) app=\(door.appID)")
-            runActivation(windowID: door.id, appID: door.appID, then: (front, item.appID, window.spaceID))
+            let appID = item.appID
+            runActivation(windowID: door.id, appID: door.appID, then: (window.spaceID, { [weak self] in
+                guard let self else { return }
+                let raised = await services.activator.activate(windowID: front, appID: appID)
+                log.write("ACTIVATE loose wid=\(front) app=\(appID) ok=\(raised)")
+            }))
         } else {
             runActivation(windowID: front, appID: item.appID)
         }
@@ -766,7 +788,7 @@ final class StripModel: StripActionHandler {
     }
 
     private func runActivation(
-        windowID: WindowID, appID: AppID, then: (windowID: WindowID, appID: AppID, space: SpaceID)? = nil
+        windowID: WindowID, appID: AppID, then: (space: SpaceID, run: @MainActor () async -> Void)? = nil
     ) {
         if let snapshot, let window = snapshot.anyWindow(windowID), window.spaceID != snapshot.currentSpaceID {
             crossSpaceActivationUntil = Date().addingTimeInterval(1.5)
@@ -785,7 +807,7 @@ final class StripModel: StripActionHandler {
             let ms = Int(Date().timeIntervalSince(start) * 1000)
             log.write("ACTIVATE wid=\(windowID) app=\(appID) ok=\(ok) ms=\(ms)")
             if let then {
-                // Wait for the desktop switch to finish, then raise the loose window there.
+                // Wait for the desktop switch to finish, then do the rest there.
                 var arrived = false
                 for _ in 0..<20 {
                     if services.inventory.currentSpace()?.id == then.space { arrived = true; break }
@@ -794,8 +816,8 @@ final class StripModel: StripActionHandler {
                 }
                 try? await Task.sleep(for: .milliseconds(arrived ? 350 : 0))
                 if Task.isCancelled { return }
-                let raised = await services.activator.activate(windowID: then.windowID, appID: then.appID)
-                log.write("ACTIVATE loose wid=\(then.windowID) app=\(then.appID) arrived=\(arrived) ok=\(raised)")
+                log.write("ACTIVATE arrived=\(arrived) space=\(then.space)")
+                await then.run()
             }
             scheduleRefresh(after: 0.05)
         }
