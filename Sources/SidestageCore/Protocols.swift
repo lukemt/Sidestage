@@ -27,10 +27,13 @@ public protocol WindowInventoryProvider: AnyObject {
     /// of apps that are not regular ones (Sidestage's own included) and floating panels of any
     /// app. Empty on a full-screen Space.
     func looseWindows() -> [WindowInfo]
+    /// The Spaces of `spaceOrder()` that are full-screen Spaces.
+    func fullScreenSpaces() -> Set<SpaceID>
 }
 
 extension WindowInventoryProvider {
     public func looseWindows() -> [WindowInfo] { [] }
+    public func fullScreenSpaces() -> Set<SpaceID> { [] }
 }
 
 /// Stage membership from the WindowManager AX tree (DESIGN.md "Stage membership").

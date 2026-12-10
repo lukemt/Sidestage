@@ -25,19 +25,20 @@ struct SnapshotBuilder {
         let windows = inventory.allWindows()
         let front = frontOrder.frontToBackAppIDs()
         let order = inventory.spaceOrder()
+        let fullScreen = inventory.fullScreenSpaces()
         // Rule 3a: without Stage Manager there are no stages to read.
         let stageManager = stageReader.isStageManagerEnabled ?? true
         let dock = dock?.dockPlacement() ?? DockPlacement()
         guard let space else {
             return SystemSnapshot(
                 currentSpaceID: 0, windows: windows, appFrontOrder: front, spaceOrder: order,
-                stageManagerEnabled: stageManager, dock: dock)
+                stageManagerEnabled: stageManager, dock: dock, fullScreenSpaces: fullScreen)
         }
         if space.kind == .fullscreen {
             return SystemSnapshot(
                 currentSpaceID: space.id, currentSpaceIsFullScreen: true,
                 windows: windows, appFrontOrder: front, spaceOrder: order,
-                stageManagerEnabled: stageManager, dock: dock)
+                stageManagerEnabled: stageManager, dock: dock, fullScreenSpaces: fullScreen)
         }
         let current = windows.filter { $0.spaceID == space.id }
         let parked = stageManager ? stageReader.parkedStages() : []
@@ -50,7 +51,7 @@ struct SnapshotBuilder {
             currentSpaceID: space.id, currentSpaceIsFullScreen: false, windows: windows,
             axStages: stages, activeStage: active, appFrontOrder: front,
             spaceOrder: order, looseWindows: inventory.looseWindows(),
-            stageManagerEnabled: stageManager, dock: dock)
+            stageManagerEnabled: stageManager, dock: dock, fullScreenSpaces: fullScreen)
     }
 
     /// Stage Manager's "Show windows from an application: One at a Time"

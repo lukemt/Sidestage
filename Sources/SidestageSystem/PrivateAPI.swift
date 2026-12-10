@@ -3,6 +3,9 @@
 // disables the feature that needs it and never crashes. Prototypes are written by hand from
 // the behaviour verified in spikes/panel and spikes/s3-inventory on macOS 26.
 //
+// One symbol here is not private but retired: `CGWindowListCreateImage` left the SDK with
+// macOS 15 and is still exported (spike S18). It is resolved the same way.
+//
 // Callers use the safe wrappers below (they own all CoreFoundation memory management); the
 // raw function pointers are internal and should not be needed outside this file.
 
@@ -65,6 +68,7 @@ public enum PrivateAPI {
     typealias PostEventRecordToFn = @convention(c) (UnsafeMutableRawPointer, UnsafeMutablePointer<UInt8>) -> CGError
     typealias AXUIElementGetWindowFn = @convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> AXError
     typealias AXUIElementCreateWithRemoteTokenFn = @convention(c) (CFData) -> Unmanaged<AXUIElement>?
+    typealias WindowListCreateImageFn = @convention(c) (CGRect, UInt32, CGWindowID, UInt32) -> Unmanaged<CGImage>?
 
     // MARK: Resolution
 
@@ -102,6 +106,7 @@ public enum PrivateAPI {
     static let axUIElementGetWindow = resolve("_AXUIElementGetWindow", AXUIElementGetWindowFn.self)
     static let axUIElementCreateWithRemoteToken = resolve(
         "_AXUIElementCreateWithRemoteToken", AXUIElementCreateWithRemoteTokenFn.self)
+    static let windowListCreateImage = resolve("CGWindowListCreateImage", WindowListCreateImageFn.self)
 
     /// Names of the private symbols that could not be resolved (empty when all are present).
     public static var missingSymbols: [String] {
@@ -125,6 +130,7 @@ public enum PrivateAPI {
             ("SLPSPostEventRecordTo", postEventRecordTo != nil),
             ("_AXUIElementGetWindow", axUIElementGetWindow != nil),
             ("_AXUIElementCreateWithRemoteToken", axUIElementCreateWithRemoteToken != nil),
+            ("CGWindowListCreateImage", windowListCreateImage != nil),
         ]
         return table.filter { !$0.1 }.map(\.0)
     }
@@ -257,6 +263,15 @@ public enum PrivateAPI {
     /// a window, as a stream; a screenshot does not count). Nil when the symbol is missing.
     public static func isScreenWatched() -> Bool? {
         isScreenWatcherPresent.map { $0() }
+    }
+
+    /// `CGWindowListCreateImage` of one window alone, without its shadow, at the display's
+    /// resolution (list option `.optionIncludingWindow`, image options `.boundsIgnoreFraming`
+    /// and `.bestResolution`). Needs the Screen Recording permission. Nil when the symbol is
+    /// missing or the window server has no image; a window it does not draw (an overflow
+    /// stage, spike S18) comes back fully transparent. Safe to call off the main thread.
+    static func windowImage(_ id: WindowID) -> CGImage? {
+        windowListCreateImage?(CGRect.null, 1 << 3, id, 1 << 0 | 1 << 3)?.takeRetainedValue()
     }
 
     /// `_AXUIElementGetWindow`: the CoreGraphics window id of an AX window element, or nil.

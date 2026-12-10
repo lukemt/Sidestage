@@ -24,3 +24,15 @@ protocol IconProviding: AnyObject {
     /// Always returns an image (generic app icon when the app cannot be found).
     func icon(for appID: AppID, size: CGFloat) -> NSImage
 }
+
+/// Source of window images and titles for the board (rule 29).
+protocol WindowCapturing: AnyObject, Sendable {
+    /// Whether the Screen Recording permission is granted.
+    var isPermitted: Bool { get }
+    /// The window's image scaled down to fit `pixels`; nil when there is none to be had.
+    func image(of windowID: WindowID, fitting pixels: CGSize) async -> CGImage?
+    /// Titles of the windows of every Space, by window id; empty without the permission.
+    func windowTitles() -> [WindowID: String]
+}
+
+extension SystemWindowCapture: WindowCapturing {}

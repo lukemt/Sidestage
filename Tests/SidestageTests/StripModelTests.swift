@@ -285,7 +285,9 @@ struct StripModelTests {
         rig.model.refresh()
         let all = rig.model.state.items
         #expect(all.map(\.id) == ["app:A", "app:B", "app:C", "app:D"])
-        #expect(all.allSatisfy { !$0.startsGroup })
+        // One list for all desktops: one section, and none is the current one.
+        #expect(all.allSatisfy { $0.section == StripSection.list })
+        #expect(rig.model.state.currentSection == nil)
         // A has a stage here and a window elsewhere: one item, a pile.
         #expect(all.map(\.hasMultiWindowLook) == [true, false, false, true])
         // Items without a stage here show where they are: one desktop, or several.
@@ -600,6 +602,10 @@ struct StripModelTests {
         let desktop = all.filter { $0.id.hasPrefix("app:") }
         #expect(Set(desktop.map(\.key)) == [ItemKey("A"), ItemKey("B")])
         #expect(desktop.allSatisfy { !$0.isActive && $0.elsewhereBadge != nil })
+        // Rule 10a: the section of the full-screen window is the current one.
+        #expect(rig.model.state.currentSection == "space.9")
+        #expect(all.first { $0.isActive }?.section == "space.9")
+        #expect(desktop.allSatisfy { $0.section == "space.1" })
     }
 
     @Test func builderSkipsStageReaderOnFullScreen() {
@@ -625,21 +631,16 @@ struct StripModelTests {
         rig.model.refresh()
         let shown = rig.model.state.items
         #expect(shown.map(\.id) == ["app:B@1", "app:A@1", "app:D@2", "app:C@2"])
-        #expect(shown.map(\.startsGroup) == [false, false, true, false])
+        #expect(shown.map(\.section) == ["space.1", "space.1", "space.2", "space.2"])
+        #expect(rig.model.state.currentSection == "space.1")
         // Nothing new: the stored order is left alone.
         #expect(rig.settings.settings.order.map(\.rawValue) == ["D", "B", "C", "A"])
         rig.model.stop()
     }
 
-    @Test func sectionGapSettingsReachTheViewState() {
+    @Test func otherSpaceLookSettingsReachTheViewState() {
         let rig = Rig()
         rig.model.start()
-        rig.settings.settings.sectionSpacing = 20
-        rig.settings.settings.showSectionDivider = true
-        #expect(rig.model.state.sectionSpacing == 20)
-        #expect(rig.model.state.showsSectionDivider)
-        rig.settings.settings.sectionSpacing = 400
-        #expect(rig.model.state.sectionSpacing == 32)
         rig.settings.settings.otherSpaceOpacity = 0.9
         rig.settings.settings.showSpaceNumbers = false
         #expect(rig.model.state.otherSpaceOpacity == 0.9)
@@ -726,7 +727,7 @@ struct StripModelTests {
         let shown = rig.model.state.items
         // Desktop 1: A and B; A full screen; desktop 2: C.
         #expect(shown.map(\.id) == ["app:A@1", "app:B@1", "fullscreen:9", "app:C@2"])
-        #expect(shown.map(\.startsGroup) == [false, false, true, true])
+        #expect(shown.map(\.section) == ["space.1", "space.1", "space.5", "space.2"])
         #expect(shown.map(\.fullScreenTitle) == [nil, nil, "Film", nil])
         #expect(shown.map(\.hasMultiWindowLook) == [false, false, false, false])
         // Sized like an app of its own (rule 18): there is room, so it is large.
@@ -1062,5 +1063,104 @@ struct StripModelTests {
         #expect(rig.model.statusCenter.resolved["B"] == nil)
         #expect(rig.activator.activated.map(\.0) == [2])
         rig.model.stop()
+    }
+}
+
+private final class NoCapture: WindowCapturing, @unchecked Sendable {
+    let isPermitted = false
+    func image(of windowID: WindowID, fitting pixels: CGSize) async -> CGImage? { nil }
+    func windowTitles() -> [WindowID: String] { [:] }
+}
+
+/// Rule 29: the board as the model makes it and acts on it.
+@MainActor
+@Suite("Board model")
+struct BoardModelTests {
+    @Test func theBoardShowsEverySpaceAndWhatTheStripLeftOut() {
+        let rig = Rig()
+        rig.settings.settings.groupByDesktop = false
+        rig.settings.settings.largeCount = 1
+        rig.settings.settings.smallCount = 0
+        rig.inventory.windows = [rig.win(1, "A", order: 0), rig.win(2, "B", order: 1), rig.win(3, "C", order: 0, space: 2)]
+        rig.inventory.order = [1, 2]
+        rig.reader.active = [1]
+        rig.reader.parked = [[2]]
+        rig.front.order = ["A", "B", "C"]
+        rig.model.refresh()
+        let board = rig.model.makeBoard()
+        #expect(board.columns.map(\.spaceID) == [1, 2])
+        #expect(board.columns[0].shown.map(\.id) == [1])
+        #expect(board.columns[0].hidden.map(\.id) == [2])
+        #expect(board.columns[1].hidden.map(\.id) == [3])
+        #expect(rig.model.strip.hidden.count == 2)
+    }
+
+    @Test func aClickOnAWindowOfTheBoardActivatesIt() async {
+        let rig = Rig()
+        rig.twoStages()
+        rig.model.refresh()
+        let window = rig.model.makeBoard().columns[0].shown.first { $0.id == 2 }
+        rig.model.activate(try! #require(window))
+        await rig.model.lastActionTask?.value
+        #expect(rig.activator.activated.map(\.0) == [2])
+    }
+
+    @Test func aLooseWindowOfSidestageOpensItsSettings() {
+        let rig = Rig()
+        rig.twoStages()
+        rig.model.ownAppID = "sidestage"
+        rig.inventory.loose = [rig.win(9, "sidestage", order: 0)]
+        var opened = 0
+        rig.model.openSettingsHandler = { opened += 1 }
+        rig.model.refresh()
+        let loose = rig.model.makeBoard().columns[0].shown.first { $0.id == 9 }
+        rig.model.activate(try! #require(loose))
+        #expect(opened == 1)
+        #expect(rig.activator.activated.isEmpty)
+    }
+
+    @Test func theBoardButtonAndEverySnapshotReachTheBoard() {
+        let rig = Rig()
+        var opened = 0
+        var applied = 0
+        rig.model.openBoardHandler = { opened += 1 }
+        rig.model.onSnapshotApplied = { applied += 1 }
+        rig.model.openBoard()
+        #expect(opened == 1)
+        rig.twoStages()
+        rig.model.refresh()
+        #expect(applied >= 1)
+    }
+
+    @Test func thePanelTakesTheKeyboardWithoutActivating() {
+        let rig = Rig()
+        let controller = BoardPanelController(model: rig.model, icons: FakeIcons(), capture: NoCapture())
+        // There is no panel until the board opens: every opening makes a new one.
+        #expect(controller.panel == nil)
+        let panel = controller.makePanel(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
+        #expect(panel.canBecomeKey == true)
+        #expect(panel.canBecomeMain == false)
+        #expect(panel.styleMask.contains(.nonactivatingPanel))
+        #expect(panel.level == .statusBar)
+        #expect(panel.collectionBehavior.contains(.fullScreenAuxiliary))
+        #expect(panel.isVisible == false)
+        #expect(controller.isOpen == false)
+        // Closing a board that is not open does nothing.
+        controller.close()
+        #expect(rig.model.onSnapshotApplied == nil)
+    }
+
+    @Test func escapeReachesThePanelsCancel() throws {
+        let rig = Rig()
+        let controller = BoardPanelController(model: rig.model, icons: FakeIcons(), capture: NoCapture())
+        let panel = controller.makePanel(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
+        var cancelled = 0
+        panel.onCancel = { cancelled += 1 }
+        let escape = try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: panel.windowNumber, context: nil, characters: "\u{1b}",
+            charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
+        panel.keyDown(with: escape)
+        #expect(cancelled == 1)
     }
 }

@@ -737,7 +737,7 @@ import Testing
         #expect(strip.hidden == ["app:b"])
     }
 
-    @Test func neighbouringFullScreenSpacesShareAGroup() {
+    @Test func everyFullScreenSpaceIsAGroupOfItsOwn() {
         let snap = SystemSnapshot(
             currentSpaceID: Self.currentSpace, windows: [window(1, "a", space: Self.currentSpace)],
             spaceOrder: [1, 98, 99, 30])
@@ -745,7 +745,7 @@ import Testing
             snap, items: [item(["a"], windowID: 1)], settings: settings(grouped: true),
             fullScreen: [away(5, "f", space: 98, index: nil), away(6, "g", space: 99, index: nil)])
         #expect(ids(strip.items) == ["app:a@1", "fullscreen:5", "fullscreen:6"])
-        #expect(strip.groupStarts == [1])
+        #expect(strip.groupStarts == [1, 2])
     }
 
     // MARK: - Live section (rules 20-22)

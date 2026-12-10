@@ -207,8 +207,8 @@ private func ids(_ section: [StripItem]) -> [String] { section.map(\.id) }
         #expect(ids(r.strip.items) == [
             "app:\(chrome)@1", "fullscreen:3", "fullscreen:4", "app:\(notes)@2", "fullscreen:5",
         ])
-        // Neighbouring full-screen windows share a group.
-        #expect(r.strip.groupStarts == [1, 3, 4])
+        // Every Space is a group, a full-screen one too.
+        #expect(r.strip.groupStarts == [1, 2, 3, 4])
         // Sized like apps of their own (rule 18): there is room, so they are large.
         #expect(r.strip.smallItems.isEmpty)
 

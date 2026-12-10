@@ -15,6 +15,12 @@ final class StripModel: StripActionHandler {
     @ObservationIgnored weak var menuAnchorView: NSView?
     @ObservationIgnored var onContentChange: (() -> Void)?
     @ObservationIgnored var openSettingsHandler: (() -> Void)?
+    /// Rule 29: opens the board, or closes it.
+    @ObservationIgnored var openBoardHandler: (() -> Void)?
+    /// Rule 29: called whenever a snapshot was applied, while the board wants to follow.
+    @ObservationIgnored var onSnapshotApplied: (() -> Void)?
+    /// What the engine made of `snapshot`; the board is built from it.
+    @ObservationIgnored private var lastOutput: StripEngine.Output?
     /// Test seam: when set, used instead of the NSMenu chooser.
     @ObservationIgnored var chooserPresenter: ((_ appID: AppID, _ windows: [WindowInfo], _ anchor: CGRect) -> Void)?
     /// The task running the most recent click action (tests await it).
@@ -364,6 +370,7 @@ final class StripModel: StripActionHandler {
                 snapshot: snap, settings: settings.settings, statuses: statusCenter.resolved)
         }
         strip = output.strip
+        lastOutput = output
         // Rule 11: keys seen for the first time have their place now; remember it.
         if let order = output.order { settings.saveOrder(order) }
         itemSnapshot = output.itemSnapshot
@@ -381,6 +388,7 @@ final class StripModel: StripActionHandler {
             logStrip()
         }
         publish()
+        onSnapshotApplied?()
     }
 
     private func stripSignature() -> [StripSig] {
@@ -437,20 +445,20 @@ final class StripModel: StripActionHandler {
         }
         func space(_ item: StripItem) -> String {
             guard settings.settings.groupByDesktop else { return "all" }
-            return item.appGroup?.spaceID.map(String.init) ?? item.fullScreen.map { String($0.spaceID) } ?? "?"
+            return groupSpace(of: item).map { String($0) } ?? "?"
         }
         let starts = Set(strip.groupStarts)
         var groups: [String] = []
         var members: [String] = []
-        var groupSpace = ""
+        var groupLabel = ""
         func flush() {
             guard !members.isEmpty else { return }
-            groups.append("\(groupSpace):[\(members.joined(separator: ","))]")
+            groups.append("\(groupLabel):[\(members.joined(separator: ","))]")
             members = []
         }
         for (index, item) in strip.items.enumerated() {
             if starts.contains(index) { flush() }
-            if members.isEmpty { groupSpace = space(item) }
+            if members.isEmpty { groupLabel = space(item) }
             members.append(label(item))
         }
         flush()
@@ -462,6 +470,12 @@ final class StripModel: StripActionHandler {
             + "multi=[\(multi.joined(separator: ","))] "
             + "loose=[\(strip.loose.map(\.appID).joined(separator: ","))]"
         log.write(line)
+    }
+
+    /// Rule 9: the Space whose group `item` stands in; nil in the one list for all desktops.
+    private func groupSpace(of item: StripItem) -> SpaceID? {
+        guard settings.settings.groupByDesktop else { return nil }
+        return item.appGroup?.spaceID ?? item.fullScreen?.spaceID
     }
 
     // MARK: Publishing
@@ -486,10 +500,6 @@ final class StripModel: StripActionHandler {
             state.itemSpacing = settings.settings.effectiveItemSpacing
             changed = true
         }
-        if state.sectionSpacing != settings.settings.effectiveSectionSpacing {
-            state.sectionSpacing = settings.settings.effectiveSectionSpacing
-            changed = true
-        }
         if state.otherSpaceOpacity != settings.settings.effectiveOtherSpaceOpacity {
             state.otherSpaceOpacity = settings.settings.effectiveOtherSpaceOpacity
             changed = true
@@ -501,10 +511,6 @@ final class StripModel: StripActionHandler {
         let looseAtTop = settings.settings.looseWindowsPosition == .top
         if state.looseAtTop != looseAtTop {
             state.looseAtTop = looseAtTop
-            changed = true
-        }
-        if state.showsSectionDivider != settings.settings.showSectionDivider {
-            state.showsSectionDivider = settings.settings.showSectionDivider
             changed = true
         }
         return changed
@@ -534,8 +540,14 @@ final class StripModel: StripActionHandler {
             apps.contains { lookOf[$0] != nil } ? apps.map { lookOf[$0] } : []
         }
 
-        let groupStarts = Set(strip.groupStarts)
-        func model(_ id: String, _ g: AppGroupItem, live: Bool = false, index: Int) -> StripItemViewModel {
+        // Rule 10a: each group is a section; the one of the Space being shown is tinted.
+        func section(_ item: StripItem) -> String {
+            groupSpace(of: item).map(StripSection.space) ?? StripSection.list
+        }
+        let currentSection = settings.settings.groupByDesktop
+            ? snapshot.map { StripSection.space($0.currentSpaceID) } : nil
+        if state.currentSection != currentSection { state.currentSection = currentSection; changed = true }
+        func model(_ id: String, _ g: AppGroupItem, live: Bool = false, section: String) -> StripItemViewModel {
             StripItemViewModel(
                 id: id, key: g.key,
                 icons: g.appIDs.map { icons.icon(for: $0, size: size) },
@@ -544,13 +556,13 @@ final class StripModel: StripActionHandler {
                 // Rule 20: a live item shows its pin but cannot change it.
                 pin: settings.settings.pins[g.key],
                 elsewhereBadge: elsewhereBadge(for: g),
-                startsGroup: !live && groupStarts.contains(index),
+                section: section,
                 pileLayers: g.multiWindowCount == 2 ? 2 : 3,
                 isLive: live,
                 looks: appLooks(g.appIDs),
                 isSmall: !live && strip.smallItems.contains(id))
         }
-        func fullScreenModel(_ id: String, _ window: FullScreenItem, startsGroup: Bool, live: Bool) -> StripItemViewModel {
+        func fullScreenModel(_ id: String, _ window: FullScreenItem, section: String, live: Bool) -> StripItemViewModel {
             StripItemViewModel(
                 id: id, key: ItemKey(window.appID),
                 icons: [icons.icon(for: window.appID, size: size)],
@@ -559,7 +571,7 @@ final class StripModel: StripActionHandler {
                 isActive: snapshot?.currentSpaceIsFullScreen == true
                     && window.spaceID == snapshot?.currentSpaceID,
                 hasMultiWindowLook: false,
-                startsGroup: startsGroup,
+                section: section,
                 fullScreenTitle: window.title ?? "",
                 isLive: live,
                 looks: appLooks([window.appID]),
@@ -574,9 +586,9 @@ final class StripModel: StripActionHandler {
         let live: [StripItemViewModel] = strip.live.map { item in
             switch item {
             case .appGroup(let group):
-                return model(item.id, group, live: true, index: 0)
+                return model(item.id, group, live: true, section: StripSection.live)
             case .fullScreen(let window):
-                return fullScreenModel(item.id, window, startsGroup: false, live: true)
+                return fullScreenModel(item.id, window, section: StripSection.live, live: true)
             case .status(let status):
                 // Rule 22: the plain app icon.
                 return StripItemViewModel(
@@ -588,12 +600,12 @@ final class StripModel: StripActionHandler {
                     looks: appLooks([status.appID]))
             }
         }
-        let shown: [StripItemViewModel] = strip.items.enumerated().compactMap { index, item in
+        let shown: [StripItemViewModel] = strip.items.compactMap { item in
             switch item {
             case .appGroup(let group):
-                return model(item.id, group, index: index)
+                return model(item.id, group, section: section(item))
             case .fullScreen(let window):
-                return fullScreenModel(item.id, window, startsGroup: groupStarts.contains(index), live: false)
+                return fullScreenModel(item.id, window, section: section(item), live: false)
             case .status:
                 return nil
             }
@@ -797,7 +809,12 @@ final class StripModel: StripActionHandler {
             return
         }
         log.write("CLICK loose app=\(item.appID) windows=\(item.windowIDs) -> wid=\(front)")
-        if item.appID == ownAppID {
+        activateLoose(windowID: front, appID: item.appID)
+    }
+
+    /// Brings a loose window forward (rule 17); Sidestage's own is its settings window.
+    private func activateLoose(windowID front: WindowID, appID: AppID) {
+        if appID == ownAppID {
             openSettingsHandler?()
             return
         }
@@ -807,14 +824,13 @@ final class StripModel: StripActionHandler {
            window.spaceID != snapshot.currentSpaceID,
            let door = Self.doorWindow(to: window, in: snapshot) {
             log.write("CLICK loose wid=\(front) is on space=\(window.spaceID): going through wid=\(door.id) app=\(door.appID)")
-            let appID = item.appID
             runActivation(windowID: door.id, appID: door.appID, then: (window.spaceID, { [weak self] in
                 guard let self else { return }
                 let raised = await services.activator.activate(windowID: front, appID: appID)
                 log.write("ACTIVATE loose wid=\(front) app=\(appID) ok=\(raised)")
             }))
         } else {
-            runActivation(windowID: front, appID: item.appID)
+            runActivation(windowID: front, appID: appID)
         }
     }
 
@@ -992,6 +1008,29 @@ final class StripModel: StripActionHandler {
 
     func openAccessibilitySettings() { AccessibilityPermission.openSystemSettings() }
     func openSettings() { openSettingsHandler?() }
+
+    // MARK: Board (rule 29)
+
+    func openBoard() { openBoardHandler?() }
+
+    /// The board for the state the strip shows.
+    func makeBoard() -> Board {
+        guard let snapshot, let lastOutput else { return .empty }
+        return BoardBuilder.build(
+            output: lastOutput, snapshot: snapshot, settings: settings.settings,
+            order: settings.settings.order)
+    }
+
+    /// A click on a window of the board: it comes forward, as after a click on its item.
+    func activate(_ window: WindowInfo) {
+        log.write("BOARD wid=\(window.id) app=\(window.appID) space=\(window.spaceID)")
+        if snapshot?.looseWindows.contains(where: { $0.id == window.id }) == true {
+            activateLoose(windowID: window.id, appID: window.appID)
+        } else {
+            runActivation(windowID: window.id, appID: window.appID)
+        }
+    }
+
     func quit() {
         log.write("QUIT")
         log.flush()

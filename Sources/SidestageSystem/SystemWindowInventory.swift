@@ -28,6 +28,10 @@ public final class SystemWindowInventory: WindowInventoryProvider {
 
     public func spaceOrder() -> [SpaceID] { spaces().map(\.id) }
 
+    public func fullScreenSpaces() -> Set<SpaceID> {
+        Set(spaces().filter { $0.kind == .fullscreen }.map(\.id))
+    }
+
     private func currentSpace(in descriptors: [SpaceDescriptor]) -> SpaceInfo? {
         guard let id = PrivateAPI.activeSpaceID() ?? descriptors.first(where: { $0.isCurrentOnDisplay })?.id
         else { return nil }

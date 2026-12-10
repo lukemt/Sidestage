@@ -80,9 +80,12 @@ enum StripLayout {
     static let screenEdgeInset: CGFloat = 4
     /// Horizontal space around the icon column; the panel width is `iconSize + horizontalChrome`.
     static let horizontalChrome: CGFloat = 16
-    /// Padding inside the background around the icon column (top/bottom and sides).
+    /// Padding inside a section's background before its first row and after its last.
     static let contentPadding: CGFloat = 6
-    /// Corner radius of the strip background.
+    /// Rule 10a: the visible distance between the backgrounds of two sections, and from the
+    /// strip to the loose items.
+    static let sectionGap: CGFloat = 8
+    /// Corner radius of a section's background.
     static let backgroundCornerRadius: CGFloat = 14
     /// Valid icon size range (settings slider).
     static let iconSizeRange: ClosedRange<Double> = 32...64
@@ -118,6 +121,18 @@ enum StripLayout {
     }
 }
 
+/// Rule 10a: the sections of the strip, each on a background of its own. The ids are stable,
+/// so a background keeps its identity while its rows change.
+enum StripSection {
+    static let warning = "warning"
+    static let live = "live"
+    /// The one list for all desktops (rule 9, not grouped).
+    static let list = "list"
+    static let handle = "handle"
+    /// The group of one Space (rule 9, grouped).
+    static func space(_ id: SpaceID) -> String { "space.\(id)" }
+}
+
 /// One strip item as the views draw it.
 struct StripItemViewModel: Identifiable, Equatable {
     /// `StripItem.id` ("app:" + item key); stable across refreshes, used for animation.
@@ -137,8 +152,8 @@ struct StripItemViewModel: Identifiable, Equatable {
     /// Set when every window of the item is on another Space: the desktop number, or a
     /// full-screen glyph. The item is drawn dimmed with this badge; a click goes there.
     var elsewhereBadge: String? = nil
-    /// First item of a further group: a section gap is drawn above it.
-    var startsGroup: Bool = false
+    /// Rule 10a: the section the item stands in, a `StripSection` id.
+    var section: String = StripSection.list
     /// Layers of the multi-window pile: 2 for exactly two windows, else 3.
     var pileLayers: Int = 3
     /// Rule 18: set (possibly empty) for a full-screen window item — the window title. Such an
@@ -192,6 +207,8 @@ protocol StripActionHandler: AnyObject {
     func quit()
     /// The strip's hide handle: hide the strip on the current Space, or show it there (rule 13a).
     func toggleHidden()
+    /// The strip's board button: open the board, or close it (rule 29).
+    func openBoard()
     /// Rule 28a: show announcements for the rest of this screen share, or marks only again.
     func toggleAnnouncementsWhileShared()
 }
@@ -213,10 +230,9 @@ final class StripViewState {
     var announcementsAllowedWhileShared = false
     /// Distance in points between the icon squares of neighbouring items (0 = touching).
     var itemSpacing: Double = SidestageSettings.defaultItemSpacing
-    /// Height in points of the gap between sections.
-    var sectionSpacing: Double = SidestageSettings.defaultSectionSpacing
-    /// Draw a thin line inside each section gap.
-    var showsSectionDivider: Bool = false
+    /// Rule 10a: the section of the Space being shown, drawn tinted; nil in the one list for
+    /// all desktops. No section has this id while that Space has no item.
+    var currentSection: String?
     /// Opacity of items whose windows are all on other Spaces.
     var otherSpaceOpacity: Double = SidestageSettings.defaultOtherSpaceOpacity
     /// Draw the desktop-number badge on items from other Spaces.

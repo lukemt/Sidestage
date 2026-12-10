@@ -39,6 +39,7 @@ Personal tool for macOS 26+, Apple Silicon. Private APIs allowed; no sandbox.
 | Discord mute state | Discord's local RPC socket `$TMPDIR/discord-ipc-0` (…`-9`): frames of little-endian uint32 opcode and length, then JSON; op 0 handshake, op 1 commands and events, op 2 close, op 3 ping answered by op 4 pong | Spike S11 (`spikes/s11-discord`): the handshake needs the id of an application registered in the Discord developer portal (an unknown id is closed with 4000 "Invalid Client ID"). `AUTHORIZE` (scopes `rpc`, `identify`) shows an approval prompt in Discord once; its code is exchanged with the client secret for a token (redirect `http://localhost`), later logins use `AUTHENTICATE` with the cached token. Then `GET_VOICE_SETTINGS` gives `mute`/`deaf`, `GET_SELECTED_VOICE_CHANNEL` null when in no channel, and the events `VOICE_SETTINGS_UPDATE` (also while in no channel), `VOICE_CHANNEL_SELECT` (`channel_id` null on leave) and `VOICE_CONNECTION_STATUS` (`VOICE_CONNECTED` every 5 s while connected, `DISCONNECTED` on leave) arrive at once. |
 | Screen being recorded or shared | Window server: private `SLSIsScreenWatcherPresent()` (SkyLight), a plain yes or no | Spike S16 (`spikes/s16-share`), macOS 26.7.3: true within 0.25 s of a recording starting (`screencapture -V`, which records through ScreenCaptureKit) and false within 0.25 s of its end; two screenshots in between left it false. Nothing names the capturing app: no window-server notification of types 1–4000 fires (`SLSRegisterNotifyProc`, `SLSRegisterConnectionNotifyProc`), `SLSGetUserAccessibilityReportForPid` returns nil for every pid, `SLSharingSessionManager` lists no sessions, and Control Center's menu-bar item only gains the description "Screen Recording is in use". Not measured: call apps (Zoom, Teams, Discord), a browser sharing a single tab, apps that capture all the time. |
 | Windows that follow the desktop being shown | Window server tag bit 33 (`0x2_0000_0000`) | Spike S17 (`spikes/s17-follow`, `swiftc main.swift && ./main`), macOS 26.7: a window with `NSWindow.CollectionBehavior.moveToActiveSpace` has tags `200300482001`, the same window without it `200100482001`; `canJoinAllSpaces` sets `0x800` instead. Seen in use: WhatsApp's call window (`300000300482001`, its main window `300000100482001`) changed Space each time WhatsApp was activated on another desktop; Spotlight and Control Center carry the bit too. |
+| Images of windows | `CGWindowListCreateImage` of one window (`.optionIncludingWindow`, `.boundsIgnoreFraming`, `.bestResolution`), resolved with `dlsym`: it left the SDK with macOS 15 and is still exported. Needs Screen Recording | Spike S18 (`spikes/s18-thumbnails`), macOS 26.7.3, Stage Manager on, 26 windows on two desktops and a full-screen Space: it returns the windows of the active stage and of the parked stages Stage Manager shows, on every desktop, and a full-screen window; the parked ones at the size Stage Manager draws them (181×154 pt, 362×308 px). About 16 ms a window. The windows of overflow stages come back fully transparent, with every call. `CGSHWCaptureWindowList` (20 ms) and ScreenCaptureKit (50 ms after 105 ms for the shareable content) return the active stages and the full-screen window only. `SLSIsScreenWatcherPresent` stayed false through all of them, so rule 28 is not set off. With the permission `kCGWindowName` is set for the windows of every Space (26 of 26). Not measured: minimized windows, desktops without Stage Manager, whether macOS asks again for the permission after some weeks. |
 
 Open: minimized-window tag (bit 60) untested; AX remote-token brute force for titles of
 windows never seen on the current Space (only if the cache proves too thin).
@@ -100,7 +101,8 @@ windows never seen on the current Space (only if the cache proves too thin).
    (a call window) counts on the desktop of the app's other windows instead, so the app keeps
    one item; it counts where it is only while the app has no other desktop window. This wants "Automatically rearrange Spaces based on most recent use" turned off in
    macOS, or the groups move with the Spaces.
-   Either way every group is in the fixed order (rule 11).
+   Either way every group is in the fixed order (rule 11) and is a section of the strip
+   (rule 10a).
 9a. **Large, small, hidden**. Of all items below the live section, counted over the whole
     strip and not per group, the `largeCount` most recent (default 6, 1–30) are large, the next
     `smallCount` (default 6, 0–30) small, the rest hidden (rule 8). Guarantees:
@@ -118,9 +120,18 @@ windows never seen on the current Space (only if the cache proves too thin).
     in the middle of the large items between its two members: after half of them, rounded down.
     Large items never move. Order 1 2 3 4 with 2 and 4 small gives `1, [2 4], 3`; with 1 and 4
     small `2, [1 4], 3`. When the set of small items changes, the pairs form anew.
-10a. **Section gap**: the live section and each group are separated by a gap of
-    `sectionSpacing` points (default 24, 0–32), with a thin line in it when `showSectionDivider`
-    is on (default off).
+10a. **Sections**: the strip is a run of sections, each on a piece of background of its own
+    (setting `background`): the Accessibility warning, the live section (rule 20), each group
+    (rule 9) and the hide handle (rule 13a). Two pieces are 8 pt apart, and what lies behind
+    the strip shows between them; a click there goes to the window behind.
+    - With one group per desktop, the piece of the Space being shown is tinted in the accent
+      colour, so the strip says which Space is the current one. On a Space switch only the
+      tint moves. A desktop none of whose items is shown has no group and so no piece: then
+      nothing is tinted. In the one list for all desktops nothing is tinted either. The
+      warning, the live section and the handle belong to no Space and are never tinted.
+    - `glass`: the tint is the tint of the glass. `plain`: an accent wash over the piece.
+      `none`: no pieces, the accent wash alone.
+    - A small item (rule 9a) that is alone in its section stands in the middle.
 11. **Fixed order**: one stored list of item keys (`order`), the top one first, the same for
     every group. A key keeps its place for good, also while it has no item. A key seen for the
     first time is added at the end (several at once: the frontmost app first); a multi-app key
@@ -161,12 +172,12 @@ windows never seen on the current Space (only if the cache proves too thin).
     stages and shows per app.
 13. On a full-screen Space the strip is there too: that Space has no stages, so every app is an
     app on another Space (rule 12), the full-screen window's own item (rule 18) is the active
-    one, and nothing is stamped (rule 8). Places and sizes stay as they were. The remembered stages are neither used nor changed.
+    one, in the tinted section (rule 10a), and nothing is stamped (rule 8). Places and sizes stay as they were. The remembered stages are neither used nor changed.
     The strip starts hidden there (rule 13a).
 13a. **Hiding**: on every Space the strip is shown or hidden. A desktop starts shown, a
-    full-screen Space hidden (setting `hideInFullScreen`, default on). The strip's last row is
-    a small grey chevron without a tile; a click hides the strip (live section, items and loose
-    items) on the current Space only, or shows it there. What the click set is remembered per
+    full-screen Space hidden (setting `hideInFullScreen`, default on). The strip's last
+    section is a small grey chevron on a short piece of its own; a click hides the strip (live
+    section, items and loose items) on the current Space only, or shows it there. What the click set is remembered per
     Space until Sidestage quits and goes before the start value.
     - A hidden strip leaves a small glass tab with a chevron at the screen edge on a desktop
       (a click shows the strip there), and nothing on a full-screen Space.
@@ -178,8 +189,8 @@ windows never seen on the current Space (only if the cache proves too thin).
       (196 pt at the default size). 0.3 s after the pointer left the band it slides back;
       a pointer back in the band keeps it. It never slides back while an item is dragged or
       a menu of the strip is open.
-    - While it is out, the chevron of the last row points inward and a click keeps the strip
-      shown on that Space.
+    - While it is out, the chevron of the last section points inward and a click keeps the
+      strip shown on that Space.
     - A status or a call on a hidden Space shows when the strip comes out; an announcement
       (rule 24) appears and fades in place while the strip is not drawn.
 13b. **Position**: setting `stripPosition`, `automatic` (default), `left`, `right`, `top` or
@@ -212,8 +223,9 @@ windows never seen on the current Space (only if the cache proves too thin).
     it gives that item neither the multi-window look nor a layer of the pile, an app that is
     full screen only has no item besides, and rule 15 always gets native App Exposé.
     In the one list it stands directly after the item of its app, or where that item would be.
-    With groups it stands at the place of its Space in the Mission Control order (rule 9);
-    full-screen windows next to each other form one group. It is sized like an app of its own that is
+    With groups it stands at the place of its Space in the Mission Control order (rule 9),
+    as a group of its own: every full-screen window has its own piece of background
+    (rule 10a). It is sized like an app of its own that is
     kept in the strip (rules 9a, 11): it is used while its Space is the current one, stays
     large after that until enough other items were used, then turns small and is never hidden;
     one never used ranks last. It is always large while
@@ -227,7 +239,7 @@ windows never seen on the current Space (only if the cache proves too thin).
     on whichever desktop they sit. Setting `showLooseWindows` (default on): every app with such
     a window gets one ghost item — a pale blue glowing outline with the app icon as light
     inside, standing still — above or below the strip (`looseWindowsPosition`, default
-    `top`), at the section gap from it. The items are an overlay: the strip keeps its place
+    `top`), 8 pt from it like a section (rule 10a). The items are an overlay: the strip keeps its place
     and size. A click brings the app's front loose window forward (for Sidestage: opens
     Settings). Raising a floating panel on another desktop does not switch desktop (log:
     `space=5-not-9`), so the click first activates a normal window of that desktop — one of
@@ -242,7 +254,7 @@ windows never seen on the current Space (only if the cache proves too thin).
     if there is one, else `announce`, else `mic`, else `sound`; its prominence is the highest of all sources,
     its start the earliest. An `api` status expires after its `ttl` (default 30 s, at most
     3600 s) unless it is sent again, so a helper that died leaves nothing behind.
-20. **Live section**, above the groups at the section gap. For each app whose prominence
+20. **Live section**, the first section (rule 10a), above the groups. For each app whose prominence
     is `top`, the item holding the app's front window moves there: it and the app's items on
     other desktops leave their groups and return to their places when the status ends (same
     item id, so it slides). An app that is full screen only goes there with its full-screen
@@ -316,8 +328,9 @@ windows never seen on the current Space (only if the cache proves too thin).
 ### Screen sharing
 28. Setting `detectScreenSharing` (default on): while something records or shares the screen
     (a display or a window as a stream; a screenshot does not count; read once a second), the
-    strip's background has a purple wash and rim, drawn also for background `none` and on the
-    tab of a hidden strip, and announcements only set their mark (rule 24). Sharing ends 2 s after the
+    every piece of the strip's background (rule 10a) has a purple wash and rim, over the tint
+    of the current Space, drawn also for background `none` and on the tab of a hidden strip,
+    and announcements only set their mark (rule 24). Sharing ends 2 s after the
     capture stops. macOS does not say which app captures, so no item is marked.
 28a. **Announcements while sharing**: while the screen is shared the strip's context menu (on
     the background, the tab of a hidden strip and every item) has the toggle "Show Announcements While
@@ -338,11 +351,55 @@ windows never seen on the current Space (only if the cache proves too thin).
     - `activateThenChoose`: activate the most recent stage; a click while active opens the chooser.
 16. Multi-app items with more than one stage use the first app's windows for the chooser.
 
+### Board
+29. The **board** shows everything at once: every Space with every window on it, which of them
+    the strip left out (rule 9a), and the apps that have no window. It opens from a small grid
+    button in the strip's last section, before the hide handle.
+    - **Where**: a glass card in the middle of the strip's screen, as large as its content
+      and at most the usable screen less 48 pt on every side. The rest of the screen is
+      dimmed.
+    - **Columns**: one per Space, in the Mission Control order, headed "Desktop n" or, for a
+      full-screen Space, by its app's name. A desktop without windows has an empty column.
+      The column of the Space being shown is tinted.
+    - **The line**: a window stands above it when the item that stands for it is drawn in
+      the strip (large, small or live), below it ("Not in the strip") when that item is
+      hidden. So in the one list for all desktops every window of an app is on the same
+      side, each in its own column; with one group per desktop an app can be above the line
+      on one desktop and below it on another. A full-screen window that is an item of its
+      own (rule 18) is always above. Loose windows (rule 17) come last in their column,
+      above the line while `showLooseWindows` is on. The line runs through all columns at
+      one height.
+    - **Order**: in both bands by the fixed order of the items (rule 11), the windows of one
+      item together, front to back. An app is at the same place in every column, as in the
+      strip.
+    - **A window** is a tile of a fixed size: its image fitted into 160×100 pt with the app
+      icon on its corner, and one line of title. Without an image the tile shows the app
+      icon. A minimized window is drawn pale. Tiles never shrink: a column grows wider (the
+      one with the most rows first) while the screen has room, after that the windows scroll.
+    - **Images** need the Screen Recording permission. They are taken only when the board
+      opens, one window after the other, never in the background; the last image of every
+      window still there is kept in memory, so the board is filled at once the next time.
+      A window the window server has no image of (an overflow stage, spike S18) keeps the
+      image it had, or the icon. Without the permission the board works with icons, and a
+      line at its top offers to allow it; nothing is asked at launch. With the permission
+      the titles of windows on other Spaces are read too.
+    - **Not open**: below a second line, every installed app without a window, by name:
+      the apps of `/Applications`, `/System/Applications` and `~/Applications`, each with
+      one level of folders, and the Finder, as far as the system offers them. An app that
+      runs without a window stands among them with a dot, as in the Dock. Three rows show;
+      the rest scrolls. Sidestage itself is left out.
+    - **Clicks**: a click on a window closes the board and brings the window forward, like a
+      click on its item (the system switches Space). A click on an app closes the board and
+      opens the app. Esc, a click beside the card, a Space switch or another app coming
+      forward closes it. The board is the key window while open, without making Sidestage
+      the active app.
+    - While open it follows the strip: a window that goes or an app that starts shows at
+      the next reading.
+
 ### Settings
 `groupByDesktop`, `largeCount`, `smallCount`, `multiWindowClick`, `iconSize`,
 `background` (`glass` / `plain` / `none`), `itemSpacing` (distance between icon squares, 0–24, default 2; below 8 the active item
-keeps the room its highlight needs and its neighbours move aside), `sectionSpacing`,
-`showSectionDivider`,
+keeps the room its highlight needs and its neighbours move aside),
 `otherSpaceOpacity` (0.2–1, default 1), `showSpaceNumbers` (default off),
 `showLooseWindows`, `looseWindowsPosition` (`top` / `bottom`), `showFullScreenWindows`,
 `stripAboveWindows` (default on: the panel at the floating level, above app windows, which
@@ -353,7 +410,8 @@ default 0; rule 13a),
 and the state the strip keeps: `order`, `orderSeeded`, `pins` (rule 11).
 A settings file of an earlier version is taken over: its pinned items start the order and are
 pinned "Keep in Strip" (the ones kept full size "Keep Large"), `showOtherSpaces` becomes
-`groupByDesktop`.
+`groupByDesktop`. `sectionSpacing` and `showSectionDivider` of an earlier version are ignored:
+the distance between sections is fixed (rule 10a).
 
 ## Architecture
 
@@ -362,10 +420,10 @@ Swift Package, built with `swift build`, bundled and signed by script.
 - `SidestageCore` — pure Swift, no AppKit, fully unit-tested. Takes immutable snapshots of system
   state and produces the strip. Owns every rule above.
 - `SidestageSystem` — real implementations: private-symbol bindings (all in one file, resolved with
-  `dlsym`, nil-checked), Spaces, window inventory, stage reader, activation, Exposé, observers, the microphone reading, the loopback HTTP server.
+  `dlsym`, nil-checked), Spaces, window inventory, stage reader, activation, Exposé, observers, the microphone reading, the loopback HTTP server, window images and the installed apps (rule 29).
 - `Sidestage` — the app: panel, SwiftUI views, icon cache, settings window, the status centre
   (statuses of all sources, expiry), the API router, looks, the announcement panel, the helper
-  launcher.
+  launcher, the board.
 - `SidestageDiscordKit` and `SidestageDiscord` (product `sidestage-discord`) — the Discord
   helper of rule 27: a separate program that depends on no other target and reaches Sidestage
   only over HTTP. The kit holds the testable parts (frames, RPC messages, voice state, when to
@@ -376,13 +434,18 @@ Private prototypes are declared by hand, not copied from GPL sources.
 ## Tried and dropped
 One section per Space (current Space expanded, other Spaces as clickable icon piles): felt
 chaotic in use, and switching Spaces from the strip was not wanted.
+One background for the whole strip, the sections separated by a gap with an optional line in
+it (settings `sectionSpacing`, `showSectionDivider`): nothing showed which Space was the
+current one. Replaced by a piece per section with the current one tinted (rule 10a).
 Items ordered by recency below a pinned part, per desktop: an app was never at the same place
 twice, and it needed the Spaces set up just so. Replaced by the fixed order (rule 11), where
 recency decides the size only.
 
 ## Later
-Zoom padding, thumbnails, multi-display, extra buttons and widgets
+Zoom padding, thumbnails in the strip, multi-display, further buttons and widgets
 (the strip model is a list of typed items so these slot in), hiding the strip while Exposé is open.
+The board (rule 29): a search field that has the keyboard, choosing with the keys, a shortcut
+to open it.
 Status: a helper for the microphone and camera state of Teams (Discord's mute state is done,
 rule 27), the camera as a call sign, one item for a call app's loose call window and its live item, further
 announcement styles (corner, bubble beside the icon).

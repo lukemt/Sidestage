@@ -11,6 +11,9 @@ public struct StripEngine: Sendable, Hashable {
 
     public struct Output: Sendable, Hashable {
         public var items: [AppGroupItem]
+        /// The items of the other Spaces (rule 12), one per key and desktop, before rule 9
+        /// merges them. With `items` they say which item stands for a window (rule 29).
+        public var elsewhere: [AppGroupItem]
         public var strip: Strip
         /// The snapshot the app items were built from: the given one, without the full-screen
         /// windows when those are items of their own (rule 18). Clicks resolve against it.
@@ -66,7 +69,7 @@ public struct StripEngine: Sendable, Hashable {
             statuses: settings.callsAtTop ? statuses : Self.demotingCalls(statuses),
             trueOrderForGroupOf: dragged)
         return Output(
-            items: items, strip: strip, itemSnapshot: snapshot,
+            items: items, elsewhere: elsewhere, strip: strip, itemSnapshot: snapshot,
             order: dragOrder == nil && order != settings.order ? order : nil)
     }
 

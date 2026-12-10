@@ -36,6 +36,10 @@ survive later rebuilds.
 Then give Sidestage the Accessibility permission: System Settings → Privacy & Security →
 Accessibility. Until you do, the strip shows a warning item; a click on it opens that page.
 
+The Screen Recording permission is optional. With it the board (see "Use") shows an image of
+each window instead of the app icon. The board offers to allow it; macOS applies the grant
+when Sidestage is started the next time.
+
 To update, pull and run `scripts/run.sh` again.
 
 ## What it shows
@@ -80,12 +84,17 @@ desktop. It slides back when the pointer leaves it.
 - Right-click an item and choose "Keep in Strip" so that it is never hidden, or "Keep Large"
   so that it never shrinks.
 - Right-click the strip for Settings and Quit.
+- Click the small grid button at the end of the strip for the board: every desktop with every
+  window on it, below a line the windows of the apps the strip no longer shows, and at the
+  bottom the apps that are not open. Click a window or an app to go there; Esc or a click
+  beside the board closes it. With Stage Manager, a window in a stage that Stage Manager
+  itself no longer shows has no image and is drawn as its app icon.
 - Click the small grey arrow at the end of the strip to hide it on the current desktop;
   other desktops keep their strip. A hidden strip slides out while the pointer is at its
   screen edge. To keep it, click the arrow again, or the small tab left at the edge.
 
-Settings cover the number of large and small items, grouping by desktop, icon size, gaps,
-background, the edge of the screen the strip stands at (left, right, top, bottom, or
+Settings cover the number of large and small items, grouping by desktop, icon size, the icon
+gap, background, the edge of the screen the strip stands at (left, right, top, bottom, or
 automatic: the first free side of left, right and bottom, where Stage Manager's own strip and
 a Dock that is always shown take a side; at the top or bottom the strip is a row), whether
 the strip stays above windows (on by default), hiding in full screen and how long the pointer
@@ -99,6 +108,8 @@ If you keep your apps on several desktops, turn on **Group by desktop** in Setti
 then has one group per desktop, in the order of the desktops in Mission Control, and an app
 with windows on several desktops has an item in each of their groups. Every group is in the
 same fixed order; the numbers of large and small items count for the whole strip.
+Each group stands on a glass of its own, a full-screen window too, and the glass of the
+desktop you are on is tinted in your accent colour.
 
 Two macOS settings make this work well:
 

@@ -301,10 +301,15 @@ public enum StripItem: Sendable, Hashable, Identifiable {
     /// into or out of the live section animates and stays itself across desktop switches.
     public var id: String {
         switch self {
-        case .appGroup(let item): "app:" + item.key.rawValue + (item.spaceID.map { "@\($0)" } ?? "")
+        case .appGroup(let item): Self.appGroupID(key: item.key, space: item.spaceID)
         case .fullScreen(let item): item.id
         case .status(let item): item.id
         }
+    }
+
+    /// The id of the app item with `key`: tied to the desktop `space`, or for all desktops.
+    public static func appGroupID(key: ItemKey, space: SpaceID?) -> String {
+        "app:" + key.rawValue + (space.map { "@\($0)" } ?? "")
     }
 
     /// The app group, if this item is one.
@@ -336,12 +341,12 @@ public enum StripItem: Sendable, Hashable, Identifiable {
 /// - Status items (rule 22) are in `live` only.
 public struct Strip: Sendable, Hashable {
     /// Rule 20: items of apps with a `top` status and status items (rule 22), oldest status
-    /// first. Above the groups, separated by the section gap.
+    /// first. Above the groups, a section of its own (rule 10a).
     public var live: [StripItem]
     /// Rule 9: the groups, one after the other.
     public var items: [StripItem]
     /// Rule 9: indices in `items` where a further group begins. Ascending, never 0.
-    /// Full-screen window items of neighbouring Spaces share one group.
+    /// With one group per desktop every group is one Space, a full-screen Space included.
     public var groupStarts: [Int]
     /// Rule 17: one item per app with loose windows, the app with the front window first.
     /// Drawn outside the strip proper; not part of `allItems`.

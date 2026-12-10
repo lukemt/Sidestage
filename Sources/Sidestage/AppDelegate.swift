@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var model: StripModel?
     private var panelController: StripPanelController?
     private var settingsWindow: SettingsWindowController?
+    private var board: BoardPanelController?
     private var permissionTimer: Timer?
     private var screenObserver: NSObjectProtocol?
     // Rules 19-25: statuses, the local API and the microphone detector.
@@ -77,6 +78,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let settingsWindow = SettingsWindowController(store: settings)
         self.settingsWindow = settingsWindow
         model.openSettingsHandler = { [weak self] in self?.settingsWindow?.show() }
+        // Rule 29: the board, opened from the strip.
+        let board = BoardPanelController(model: model, icons: icons, capture: SystemWindowCapture())
+        self.board = board
+        model.openBoardHandler = { [weak board] in board?.toggle() }
 
         screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main

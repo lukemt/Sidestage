@@ -71,32 +71,48 @@ struct StripViewLayout {
         #expect(size.height > 0)
     }
 
-    @Test func sectionGapFollowsTheSetting() {
+    /// Rule 10a: what a further section adds: its own padding at both ends and the gap.
+    private let sectionExtra = 2 * StripLayout.contentPadding + StripLayout.sectionGap
+
+    @Test func aFurtherSectionAddsItsPaddingAndTheGap() {
         let a = item("a"), b = item("b")
         var second = b
-        second.startsGroup = true
+        second.section = StripSection.space(2)
         let together = measure(state(items: [a, b])).height
-        func separated(_ gap: Double, line: Bool = false) -> CGFloat {
-            let s = state(items: [a, second])
-            s.sectionSpacing = gap
-            s.showsSectionDivider = line
-            return measure(s).height
-        }
-        #expect(separated(0) == together)
-        #expect(separated(12) == together + 12)
-        #expect(separated(32) == together + 32)
-        // The line sits inside the gap and takes no room of its own.
-        #expect(separated(12, line: true) == together + 12)
+        #expect(sectionExtra == 20)
+        #expect(measure(state(items: [a, second])).height == together + sectionExtra)
+        // The tint of the current section takes no room.
+        let current = state(items: [a, second])
+        current.currentSection = StripSection.space(2)
+        #expect(measure(current).height == together + sectionExtra)
     }
 
-    @Test func pinnedGroupStartAddsOneGap() {
-        let a = item("a", pinned: true)
-        var b = item("b", pinned: true)
-        let flat = measure(state(items: [a, b])).height
-        b.startsGroup = true
-        let grouped = state(items: [a, b])
-        grouped.sectionSpacing = 10
-        #expect(measure(grouped).height == flat + 10)
+    /// Rule 10a: a small item alone in its section stands in the middle, not in the left half.
+    @Test func aLoneSmallItemIsCentred() async throws {
+        var small = item("s")
+        small.isSmall = true
+        small.section = StripSection.space(2)
+        var paired = item("t")
+        paired.isSmall = true
+        paired.section = StripSection.space(3)
+        var partner = item("u")
+        partner.isSmall = true
+        partner.section = StripSection.space(3)
+        let s = state(items: [item("a"), small, paired, partner])
+        let window = NSPanel(
+            contentRect: NSRect(x: -4000, y: -4000, width: 64, height: 400),
+            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        let host = NSHostingView(rootView: StripRootView(state: s))
+        window.contentView = host
+        window.orderFrontRegardless()
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(150))
+        let alone = try #require(s.itemFrames["app:s"])
+        let left = try #require(s.itemFrames["app:t"])
+        let right = try #require(s.itemFrames["app:u"])
+        #expect(alone.midX == 32)
+        #expect(left.midX == 20 && right.midX == 44)
+        window.close()
     }
 
     @Test func hiddenStripIsOnlyItsHandle() {
@@ -111,14 +127,13 @@ struct StripViewLayout {
 
     @Test(arguments: [StripEdge.top, .bottom])
     func aHorizontalStripIsTheColumnTurned(edge: StripEdge) {
-        func measured(_ items: [StripItemViewModel], edge: StripEdge, gap: Double = 24) -> NSSize {
+        func measured(_ items: [StripItemViewModel], edge: StripEdge) -> NSSize {
             let s = state(items: items)
             s.edge = edge
-            s.sectionSpacing = gap
             return measure(s)
         }
         var grouped = item("c")
-        grouped.startsGroup = true
+        grouped.section = StripSection.space(2)
         var small1 = item("s1"), small2 = item("s2"), small3 = item("s3")
         small1.isSmall = true
         small2.isSmall = true
@@ -160,7 +175,8 @@ struct StripViewLayout {
         let tight = measure(base).height
         let wide = state(items: items)
         wide.itemSpacing = 10
-        // Three cells grow by 8 each, plus three spacings of 2 (the hide handle is a row too).
+        // Three cells grow by 8 each, plus two spacings of 2 between them and one between the
+        // two rows of the last section (the board button and the hide handle).
         #expect(measure(wide).height == tight + 30)
         let mid = state(items: items)
         mid.itemSpacing = 4
@@ -199,15 +215,13 @@ struct StripViewLayout {
         #expect(measure(state(items: [two])) == measure(state(items: [item("a", multi: true)])))
     }
 
-    @Test func liveItemAddsOneCellAndAGap() {
+    @Test func liveItemAddsOneCellAndASection() {
         let a = item("a"), b = item("b")
         let together = state(items: [a, b])
-        together.sectionSpacing = 10
         let live = state(items: [a])
         live.live = [b]
-        live.sectionSpacing = 10
-        #expect(measure(live).height == measure(together).height + 10)
-        // Only live items: no gap.
+        #expect(measure(live).height == measure(together).height + sectionExtra)
+        // Only live items: one section, like only a list.
         let onlyLive = state()
         onlyLive.live = [b]
         #expect(measure(onlyLive).height == measure(state(items: [b])).height)
@@ -217,11 +231,13 @@ struct StripViewLayout {
     @Test func rowsKeepItemIdentityAcrossSections() {
         let a = item("a"), c = item("c")
         var b = item("b")
-        b.startsGroup = true
-        let before = StripRow.rows(live: [], items: [a, b, c]).map(\.id)
-        let after = StripRow.rows(live: [c], items: [a, b]).map(\.id)
-        #expect(before == ["app:a", "gap.app:b", "app:b", "app:c"])
-        #expect(after == ["app:c", "gap.live", "app:a", "gap.app:b", "app:b"])
+        b.section = StripSection.space(2)
+        let before = StripRow.rows(live: [], items: [a, b, c])
+        let after = StripRow.rows(live: [c], items: [a, b])
+        #expect(before.map(\.id) == ["app:a", "app:b", "app:c"])
+        #expect(before.map(\.section) == ["list", "space.2", "list"])
+        #expect(after.map(\.id) == ["app:c", "app:a", "app:b"])
+        #expect(after.map(\.section) == ["live", "list", "space.2"])
     }
 
     @Test func statusLooksLayOutWithoutChangingTheSize() {

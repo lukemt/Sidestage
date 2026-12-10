@@ -1,35 +1,24 @@
 import SidestageCore
 import SwiftUI
 
-/// One row of the strip column: an item or a section gap.
-enum StripRow: Identifiable, Equatable {
-    case item(StripItemViewModel)
-    /// A section gap with its own stable id.
-    case gap(String)
+/// One row of the strip column: an item in its section.
+struct StripRow: Identifiable, Equatable {
+    let item: StripItemViewModel
+    /// Rule 10a: a `StripSection` id.
+    let section: String
 
-    var id: String {
-        switch self {
-        case .item(let item): item.id
-        case .gap(let id): id
-        }
-    }
+    var id: String { item.id }
 
-    /// Live section, gap, desktop groups (a gap before each further group; rules 9, 10a, 20).
-    /// One flat list, so an item that changes section keeps its identity and slides to its new
-    /// place instead of fading out and in.
+    /// Live section, then the groups (rules 9, 10a, 20). One flat list, so an item that changes
+    /// section keeps its identity and slides to its new place instead of fading out and in.
     static func rows(live: [StripItemViewModel], items: [StripItemViewModel]) -> [StripRow] {
-        var rows: [StripRow] = live.map { .item($0) }
-        if !live.isEmpty && !items.isEmpty { rows.append(.gap("gap.live")) }
-        for item in items {
-            if item.startsGroup { rows.append(.gap("gap." + item.id)) }
-            rows.append(.item(item))
-        }
-        return rows
+        live.map { StripRow(item: $0, section: StripSection.live) }
+            + items.map { StripRow(item: $0, section: $0.section) }
     }
 }
 
-/// The strip: optional Accessibility warning, live section, then one group per desktop, with a
-/// gap between sections.
+/// The strip: optional Accessibility warning, live section, the groups and the hide handle, each
+/// a section on a background of its own (rule 10a).
 /// Sized by its ideal height; the panel controller reads `fittingSize`.
 struct StripRootView: View {
     let state: StripViewState
@@ -42,57 +31,37 @@ struct StripRootView: View {
         .scale(scale: 0.6).combined(with: .opacity)
     }
 
-    /// Ids of everything in the strip, plus a marker for the warning: changes here animate the layout.
+    /// Ids of everything in the strip with its section, plus a marker for the warning: changes
+    /// here animate the layout.
     private var layoutKey: [String] {
-        rows.map(\.id)
+        rows.map { $0.section + "/" + $0.id }
             + state.loose.map(\.id)
             + (state.showsPermissionWarning ? ["sidestage.warning"] : [])
             + ["loose.top:\(state.looseAtTop)", "edge:\(state.edge.rawValue)"]
-            + ["gap:\(state.sectionSpacing):\(state.showsSectionDivider):\(state.itemSpacing)"]
+            + ["gap:\(state.itemSpacing)"]
             // Rule 9a: an item turning small or back moves its neighbours.
             + state.items.filter(\.isSmall).map { "small:" + $0.id }
     }
 
-    /// Ids of the active items: changes here animate the highlight.
+    /// Ids of the active items and of the section of the Space being shown: changes here
+    /// animate the highlight and the tint.
     private var activeKey: [String] {
-        (state.live + state.items).filter { $0.isActive }.map(\.id)
+        (state.live + state.items).filter { $0.isActive }.map(\.id) + [state.currentSection ?? ""]
     }
 
     private var rows: [StripRow] {
         StripRow.rows(live: state.live, items: state.items)
     }
 
-    /// The gap between two sections, with the optional thin line centred in it.
-    @ViewBuilder private var sectionGap: some View {
-        let showsLine = state.showsSectionDivider
-        // A gap of 0 without a line is no view at all: the sections then sit like one list.
-        if state.sectionSpacing > 0 || showsLine {
-            sectionGapBody(showsLine: showsLine)
-        }
-    }
-
-    private func sectionGapBody(showsLine: Bool) -> some View {
-        ZStack {
-            if showsLine {
-                Rectangle()
-                    .fill(Color.primary.opacity(0.25))
-                    .frame(along: 1, across: state.iconSize * 0.6, vertical: state.edge.isVertical)
-            }
-        }
-        // The gap is extra distance on top of the normal item spacing. This view adds one more
-        // column spacing by being there, so its own extent is the gap minus that.
-        .frame(
-            along: max(
-                state.sectionSpacing - StripLayout.cellSpacing(iconGap: state.itemSpacing),
-                showsLine ? 1 : 0),
-            vertical: state.edge.isVertical)
-        .accessibilityHidden(true)
+    /// Rule 10a: the sections in the order they stand, each once.
+    private var sections: [String] {
+        var ids = state.showsPermissionWarning ? [StripSection.warning] : []
+        for row in rows where ids.last != row.section { ids.append(row.section) }
+        return ids + [StripSection.handle]
     }
 
     /// The loose items keep the section gap from the strip.
-    private var looseDistance: CGFloat {
-        max(CGFloat(state.sectionSpacing), StripLayout.looseMinGap)
-    }
+    private var looseDistance: CGFloat { StripLayout.sectionGap }
 
     @ViewBuilder private var looseColumn: some View {
         if !state.loose.isEmpty {
@@ -154,51 +123,51 @@ struct StripRootView: View {
         let iconSize = state.iconSize
         let vertical = state.edge.isVertical
         let thickness = StripLayout.panelWidth(iconSize: iconSize)
-        // Like a VStack (an HStack at the top or bottom edge), but small items (rule 9a) share
-        // a line two at a time.
+        // Like a VStack (an HStack at the top or bottom edge) per section, but small items
+        // (rule 9a) share a line two at a time.
         return StripColumnLayout(
             spacing: StripLayout.cellSpacing(iconGap: state.itemSpacing), vertical: vertical
         ) {
+            // Rule 10a: the backgrounds first, so they lie beneath the rows. The layout puts
+            // each behind its section, where it moves and resizes with the rows.
+            ForEach(sections, id: \.self) { section in
+                StripBackgroundView(
+                    style: state.background, shared: state.isScreenShared,
+                    active: section == state.currentSection)
+                    .layoutValue(key: SectionID.self, value: section)
+                    .layoutValue(key: SectionBackdrop.self, value: true)
+                    .transition(.opacity)
+            }
             if state.showsPermissionWarning {
                 PermissionWarningView(iconSize: iconSize, handler: state.handler, vertical: vertical)
+                    .layoutValue(key: SectionID.self, value: StripSection.warning)
                     .transition(itemTransition)
             }
             ForEach(rows) { row in
-                switch row {
-                case .gap:
-                    sectionGap
-                case .item(let item):
-                    StripItemView(
-                        model: item, iconSize: iconSize, handler: state.handler,
-                        edge: state.edge, iconGap: state.itemSpacing,
-                        otherSpaceOpacity: state.otherSpaceOpacity,
-                        showsSpaceNumber: state.showsSpaceNumbers,
-                        onFrameChange: { [state] id, frame in state.itemFrames[id] = frame },
-                        announcementsWhileShared: state.isScreenShared ? state.announcementsAllowedWhileShared : nil,
-                        isDragged: state.draggedID == item.id, dragActive: state.draggedID != nil)
-                        .layoutValue(key: SmallCell.self, value: item.isSmall)
-                        .layoutValue(key: SmallRunStart.self, value: item.startsGroup)
-                        .transition(itemTransition)
-                }
+                StripItemView(
+                    model: row.item, iconSize: iconSize, handler: state.handler,
+                    edge: state.edge, iconGap: state.itemSpacing,
+                    otherSpaceOpacity: state.otherSpaceOpacity,
+                    showsSpaceNumber: state.showsSpaceNumbers,
+                    onFrameChange: { [state] id, frame in state.itemFrames[id] = frame },
+                    announcementsWhileShared: state.isScreenShared ? state.announcementsAllowedWhileShared : nil,
+                    isDragged: state.draggedID == row.id, dragActive: state.draggedID != nil)
+                    .layoutValue(key: SmallCell.self, value: row.item.isSmall)
+                    .layoutValue(key: SectionID.self, value: row.section)
+                    .transition(itemTransition)
             }
-            // The last row: a small handle that hides the strip, or keeps one that is only
-            // out at the edge.
+            // The last section: the button that opens the board (rule 29), then a small handle
+            // that hides the strip, or keeps one that is only out at the edge.
+            BoardButtonView(edge: state.edge, iconSize: iconSize) {
+                state.handler?.openBoard()
+            }
+            .layoutValue(key: SectionID.self, value: StripSection.handle)
             HideHandleView(mode: state.isPeeking ? .keep : .hide, edge: state.edge, iconSize: iconSize) {
                 state.handler?.toggleHidden()
             }
+            .layoutValue(key: SectionID.self, value: StripSection.handle)
         }
-        .padding(vertical ? .vertical : .horizontal, StripLayout.contentPadding)
         .frame(across: thickness, vertical: vertical)
-        .background(StripBackgroundView(style: state.background, shared: state.isScreenShared))
-        // The glass is drawn on a clear colour, which takes no clicks: without a hit layer a
-        // right click between the items fell through to the window behind. With no background
-        // the strip stays click-through there.
-        .background {
-            if state.background != .none {
-                RoundedRectangle(cornerRadius: StripLayout.backgroundCornerRadius)
-                    .fill(Color.black.opacity(0.001))
-            }
-        }
         // Nothing to show (no window anywhere): no empty pill either.
         .opacity(state.stripIsEmpty ? 0 : 1)
         .contextMenu { stripMenu }
@@ -250,7 +219,7 @@ struct DragOverlayView: View {
     }
 }
 
-/// The handle that hides the strip (its last row: a small grey chevron, no tile), keeps a strip
+/// The handle that hides the strip (its last section: a small grey chevron), keeps a strip
 /// that is out at the edge (the same row, the chevron pointing inward) or brings a hidden one
 /// back (alone at the screen edge: a small glass tab with a chevron, visible on any wallpaper).
 struct HideHandleView: View {
@@ -294,17 +263,10 @@ struct HideHandleView: View {
     /// rounded highlight appears behind the chevron and the chevron nudges the way it points:
     /// toward the edge to hide, inward to keep.
     private var chevron: some View {
-        let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
         let nudge: CGFloat = mode == .keep ? -3 : 3
-        return Image(systemName: edge.chevron(outward: mode == .hide))
-            .font(.system(size: max(12, iconSize * 0.28), weight: .bold))
-            .foregroundStyle(Color.primary.opacity(hovering ? 0.9 : 0.45))
-            .offset(
-                x: hovering ? edge.outward.width * nudge : 0, y: hovering ? edge.outward.height * nudge : 0)
-            .frame(along: max(26, iconSize * 0.56), across: iconSize, vertical: edge.isVertical)
-            .background(shape.fill(Color.primary.opacity(hovering ? 0.14 : 0)))
-            .overlay(shape.strokeBorder(Color.primary.opacity(hovering ? 0.18 : 0), lineWidth: 0.5))
-            .animation(.easeOut(duration: 0.15), value: hovering)
+        return StripGlyphRow(
+            symbol: edge.chevron(outward: mode == .hide), edge: edge, iconSize: iconSize, hovering: hovering,
+            nudge: CGSize(width: edge.outward.width * nudge, height: edge.outward.height * nudge))
     }
 
     private var tab: some View {
@@ -319,6 +281,47 @@ struct HideHandleView: View {
             .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
             .scaleEffect(hovering ? 1.08 : 1, anchor: edge.unitPoint)
             .animation(.easeOut(duration: 0.15), value: hovering)
+    }
+}
+
+/// A small grey glyph as a row of the strip's last section: icon wide, about half an icon high.
+/// On hover a rounded highlight appears behind it and it moves by `nudge`.
+struct StripGlyphRow: View {
+    let symbol: String
+    var edge: StripEdge = .left
+    let iconSize: Double
+    let hovering: Bool
+    var nudge = CGSize.zero
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+        Image(systemName: symbol)
+            .font(.system(size: max(12, iconSize * 0.28), weight: .bold))
+            .foregroundStyle(Color.primary.opacity(hovering ? 0.9 : 0.45))
+            .offset(x: hovering ? nudge.width : 0, y: hovering ? nudge.height : 0)
+            .frame(along: max(26, iconSize * 0.56), across: iconSize, vertical: edge.isVertical)
+            .background(shape.fill(Color.primary.opacity(hovering ? 0.14 : 0)))
+            .overlay(shape.strokeBorder(Color.primary.opacity(hovering ? 0.18 : 0), lineWidth: 0.5))
+            .animation(.easeOut(duration: 0.15), value: hovering)
+    }
+}
+
+/// Rule 29: the button that opens the board, the row before the hide handle.
+struct BoardButtonView: View {
+    var edge: StripEdge = .left
+    let iconSize: Double
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        StripGlyphRow(symbol: "square.grid.2x2.fill", edge: edge, iconSize: iconSize, hovering: hovering)
+            .contentShape(Rectangle())
+            .onTapGesture(perform: action)
+            .onHover { hovering = $0 }
+            .help("Show all windows")
+            .accessibilityElement()
+            .accessibilityLabel("Show all windows")
+            .accessibilityAddTraits(.isButton)
     }
 }
 

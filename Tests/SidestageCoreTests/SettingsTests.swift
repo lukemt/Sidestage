@@ -20,8 +20,6 @@ import Testing
         #expect(s.iconSize == 48)
         #expect(s.background == .glass)
         #expect(s.itemSpacing == 2)
-        #expect(s.sectionSpacing == 24)
-        #expect(!s.showSectionDivider)
         #expect(s.otherSpaceOpacity == 1)
         #expect(!s.showSpaceNumbers)
         #expect(s.showLooseWindows)
@@ -147,25 +145,8 @@ import Testing
         #expect(try JSONDecoder().decode(SidestageSettings.self, from: data) == original)
         // Settings written by earlier versions still load.
         let old = try decode(
-            #"{"pinnedFilter":"allSpaces","pileMaxIcons":2,"maxRecent":7,"shrinkIdlePins":true,"idleRank":4}"#)
+            #"{"pinnedFilter":"allSpaces","pileMaxIcons":2,"maxRecent":7,"shrinkIdlePins":true,"idleRank":4,"sectionSpacing":20,"showSectionDivider":true}"#)
         #expect(old == SidestageSettings.default)
-    }
-
-    @Test func sectionGapSettingsRoundTripAndClamp() throws {
-        #expect(SidestageSettings.default.sectionSpacing == SidestageSettings.defaultSectionSpacing)
-        #expect(SidestageSettings.default.showSectionDivider == false)
-        var s = SidestageSettings(sectionSpacing: 20, showSectionDivider: true)
-        let data = try JSONEncoder().encode(s)
-        #expect(try JSONDecoder().decode(SidestageSettings.self, from: data) == s)
-        s.sectionSpacing = 500
-        #expect(s.effectiveSectionSpacing == 32)
-        s.sectionSpacing = -3
-        #expect(s.effectiveSectionSpacing == 0)
-        s.sectionSpacing = .nan
-        #expect(s.effectiveSectionSpacing == SidestageSettings.defaultSectionSpacing)
-        let bad = try decode(#"{"sectionSpacing":"wide","showSectionDivider":3}"#)
-        #expect(bad.sectionSpacing == SidestageSettings.defaultSectionSpacing)
-        #expect(bad.showSectionDivider == false)
     }
 
     @Test func otherSpaceLookSettingsRoundTripAndClamp() throws {

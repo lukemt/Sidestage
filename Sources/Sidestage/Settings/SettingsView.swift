@@ -73,14 +73,6 @@ struct SettingsView: View {
                     )
                     .frame(width: 200)
                 }
-                LabeledContent("Section gap: \(Int(store.settings.effectiveSectionSpacing)) pt") {
-                    Slider(
-                        value: $store.settings.sectionSpacing,
-                        in: SidestageSettings.sectionSpacingRange, step: 2
-                    )
-                    .frame(width: 200)
-                }
-                Toggle("Line between sections", isOn: $store.settings.showSectionDivider)
                 Picker("Position", selection: $store.settings.stripPosition) {
                     ForEach(StripPosition.allCases, id: \.self) { position in
                         Text(position.settingsLabel).tag(position)

@@ -18,6 +18,7 @@ import Testing
     func openSettings() {}
     func quit() {}
     func toggleHidden() {}
+    func openBoard() {}
     func toggleAnnouncementsWhileShared() {}
 }
 

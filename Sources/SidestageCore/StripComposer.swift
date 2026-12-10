@@ -107,12 +107,10 @@ public enum StripComposer {
         // Rule 9: the groups. One per desktop in the Space order of Mission Control, a
         // full-screen window at the place of its own Space; or one group for everything.
         var groups: [SpaceID: [StripItem]] = [:]
-        var fullScreenSpaces = Set<SpaceID>()
         for item in candidates where sizes[StripItem.appGroup(item).id] != .hidden {
             groups[grouped ? item.spaceID ?? here : here, default: []].append(.appGroup(item))
         }
         for window in fullScreen where sizes[fullScreenItem(window).id] != .hidden {
-            if grouped, groups[window.spaceID] == nil { fullScreenSpaces.insert(window.spaceID) }
             groups[grouped ? window.spaceID : here, default: []].append(.fullScreen(fullScreenItem(window)))
         }
         // Spaces missing from the Space order: the current one first, then desktops by number.
@@ -134,17 +132,12 @@ public enum StripComposer {
         }
         var shown: [StripItem] = []
         var groupStarts: [Int] = []
-        var previous: SpaceID?
         for space in groups.keys.sorted(by: { rank($0) < rank($1) }) {
-            // Full-screen windows next to each other form one group.
-            let joins = previous.map { fullScreenSpaces.contains($0) } == true
-                && fullScreenSpaces.contains(space)
-            if !shown.isEmpty && !joins { groupStarts.append(shown.count) }
+            if !shown.isEmpty { groupStarts.append(shown.count) }
             let group = groups[space] ?? []
             shown += arrange(
                 group: group, small: smallItems, order: order,
                 compact: dragged == nil || !group.contains { $0.id == dragged })
-            previous = space
         }
 
         var strip = Strip(

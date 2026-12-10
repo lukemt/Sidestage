@@ -36,10 +36,6 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
     public var background: StripBackground
     /// Distance in points between the icon squares of neighbouring items (0 = touching).
     public var itemSpacing: Double
-    /// Height in points of the gap between sections (the live section and the desktop groups).
-    public var sectionSpacing: Double
-    /// Draw a thin line inside each section gap.
-    public var showSectionDivider: Bool
     /// Opacity of items whose windows are all on other Spaces (1 = like every other item).
     public var otherSpaceOpacity: Double
     /// Show the desktop-number badge on items from other Spaces.
@@ -92,8 +88,6 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
     public static let defaultIconSize: Double = 48
     public static let defaultItemSpacing: Double = 2
     public static let itemSpacingRange: ClosedRange<Double> = 0...24
-    public static let defaultSectionSpacing: Double = 24
-    public static let sectionSpacingRange: ClosedRange<Double> = 0...32
     public static let defaultOtherSpaceOpacity: Double = 1
     public static let otherSpaceOpacityRange: ClosedRange<Double> = 0.2...1
     public static let revealDelayRange: ClosedRange<Double> = 0...0.5
@@ -109,8 +103,6 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         iconSize: Double = SidestageSettings.defaultIconSize,
         background: StripBackground = .glass,
         itemSpacing: Double = SidestageSettings.defaultItemSpacing,
-        sectionSpacing: Double = SidestageSettings.defaultSectionSpacing,
-        showSectionDivider: Bool = false,
         otherSpaceOpacity: Double = SidestageSettings.defaultOtherSpaceOpacity,
         showSpaceNumbers: Bool = false,
         showLooseWindows: Bool = true,
@@ -145,8 +137,6 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         self.iconSize = iconSize
         self.background = background
         self.itemSpacing = itemSpacing
-        self.sectionSpacing = sectionSpacing
-        self.showSectionDivider = showSectionDivider
         self.otherSpaceOpacity = otherSpaceOpacity
         self.showSpaceNumbers = showSpaceNumbers
         self.showLooseWindows = showLooseWindows
@@ -173,13 +163,6 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         guard itemSpacing.isFinite else { return SidestageSettings.defaultItemSpacing }
         let range = SidestageSettings.itemSpacingRange
         return min(max(itemSpacing, range.lowerBound), range.upperBound)
-    }
-
-    /// `sectionSpacing` clamped to `sectionSpacingRange`; a non-finite value takes the default.
-    public var effectiveSectionSpacing: Double {
-        guard sectionSpacing.isFinite else { return SidestageSettings.defaultSectionSpacing }
-        let range = SidestageSettings.sectionSpacingRange
-        return min(max(sectionSpacing, range.lowerBound), range.upperBound)
     }
 
     /// `otherSpaceOpacity` clamped to `otherSpaceOpacityRange`; a non-finite value takes the default.
@@ -213,7 +196,7 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
 
     private enum CodingKeys: String, CodingKey {
         case multiWindowClick, iconSize, background,
-            itemSpacing, sectionSpacing, showSectionDivider, otherSpaceOpacity, showSpaceNumbers,
+            itemSpacing, otherSpaceOpacity, showSpaceNumbers,
             showLooseWindows, looseWindowsPosition, showFullScreenWindows, stripAboveWindows,
             stripPosition, hideInFullScreen, revealDelay,
             detectCalls, detectSound, callsAtTop, detectScreenSharing, micIgnoredApps, apiEnabled, apiPort, apiAllowedOrigins,
@@ -248,11 +231,6 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         background =
             (try? c.decodeIfPresent(StripBackground.self, forKey: .background)) ?? d.background
         itemSpacing = (try? c.decodeIfPresent(Double.self, forKey: .itemSpacing)) ?? d.itemSpacing
-        sectionSpacing =
-            (try? c.decodeIfPresent(Double.self, forKey: .sectionSpacing)) ?? d.sectionSpacing
-        showSectionDivider =
-            (try? c.decodeIfPresent(Bool.self, forKey: .showSectionDivider))
-            ?? d.showSectionDivider
         otherSpaceOpacity =
             (try? c.decodeIfPresent(Double.self, forKey: .otherSpaceOpacity))
             ?? d.otherSpaceOpacity
@@ -319,8 +297,6 @@ public struct SidestageSettings: Sendable, Hashable, Codable {
         try c.encode(iconSize, forKey: .iconSize)
         try c.encode(background, forKey: .background)
         try c.encode(itemSpacing, forKey: .itemSpacing)
-        try c.encode(sectionSpacing, forKey: .sectionSpacing)
-        try c.encode(showSectionDivider, forKey: .showSectionDivider)
         try c.encode(otherSpaceOpacity, forKey: .otherSpaceOpacity)
         try c.encode(showSpaceNumbers, forKey: .showSpaceNumbers)
         try c.encode(showLooseWindows, forKey: .showLooseWindows)

@@ -24,6 +24,9 @@ public struct SystemSnapshot: Sendable, Hashable, Codable {
     /// Every Space in Mission Control order (left to right, full-screen Spaces included).
     /// Empty when the system layer does not know it.
     public var spaceOrder: [SpaceID]
+    /// The Spaces of `spaceOrder` that are full-screen Spaces; the others are desktops. A
+    /// desktop without a window can only be told from one by this (rule 29).
+    public var fullScreenSpaces: Set<SpaceID>
     /// Rule 17: windows without a stage, on any desktop, the current one first: real windows of
     /// apps that are not regular ones, and floating panels of any app. Never part of `windows`.
     public var looseWindows: [WindowInfo]
@@ -42,8 +45,10 @@ public struct SystemSnapshot: Sendable, Hashable, Codable {
         spaceOrder: [SpaceID] = [],
         looseWindows: [WindowInfo] = [],
         stageManagerEnabled: Bool = true,
-        dock: DockPlacement = DockPlacement()
+        dock: DockPlacement = DockPlacement(),
+        fullScreenSpaces: Set<SpaceID> = []
     ) {
+        self.fullScreenSpaces = fullScreenSpaces
         self.stageManagerEnabled = stageManagerEnabled
         self.dock = dock
         self.looseWindows = looseWindows
